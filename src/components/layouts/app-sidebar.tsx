@@ -7,7 +7,6 @@ import {
   BarChart3,
   Boxes,
   ClipboardList,
-  Landmark,
   LayoutDashboard,
   Menu,
   Package,
@@ -17,7 +16,6 @@ import {
   SlidersHorizontal,
   Store,
   Users,
-  WalletCards,
   Warehouse,
   Wrench,
   X,
@@ -28,7 +26,6 @@ import type { BusinessUnit } from "@/lib/business-units";
 const shared = [
   ["/dashboard", "Visão geral", LayoutDashboard],
   ["/clientes", "Clientes", Users],
-  ["/financeiro", "Financeiro", WalletCards],
   ["/relatorios", "Relatórios", BarChart3],
   ["/auditoria", "Auditoria", ShieldCheck],
   ["/configuracoes", "Configurações", Settings],
@@ -38,11 +35,11 @@ const assistance = [
   ["/estoque", "Estoque de peças", Warehouse],
   ["/ordens-de-servico", "Ordens de serviço", Wrench],
   ["/vendas", "Venda no balcão", ShoppingCart],
-  ["/financeiro/fluxo-de-caixa", "Caixa", Landmark],
 ] as const;
 const delivery = [
   ["/ecommerce", "E-commerce", Store],
   ["/pedidos", "Gestão de pedidos", ClipboardList],
+  ["/vendas", "Venda no balcão", ShoppingCart],
   ["/produtos", "Cadastro de produtos", Package],
   ["/estoque", "Estoque da loja", Warehouse],
   ["/delivery/configuracoes", "Entrega e cupons", SlidersHorizontal],
@@ -92,7 +89,7 @@ export function AppSidebar({ unit }: { unit: BusinessUnit | null }) {
           </p>
           <p className="px-3 pt-1 pb-3 text-xs text-emerald-50/60">{unit?.name}</p>
           {items.map(([href, label, Icon]) => {
-            const active = path === href || (href !== "/financeiro" && path.startsWith(href + "/"));
+            const active = path === href || path.startsWith(href + "/");
             return (
               <Link
                 key={href}

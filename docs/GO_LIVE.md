@@ -2,14 +2,15 @@
 
 ## Itens bloqueantes
 
-- [ ] Variáveis públicas e `APP_URL` configuradas no ambiente de produção.
-- [ ] `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` configurada igualmente em todas as instâncias.
-- [ ] URLs de Site e Redirect do Supabase Auth apontam para o domínio HTTPS final.
-- [ ] Migrações aplicadas e conferidas com `supabase migration list --linked`.
+- [ ] Variáveis públicas (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) e `APP_URL` configuradas no build e no runtime do ambiente de produção (Cloudflare Workers / `workers.dev`).
+- [ ] `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` configurada com o mesmo valor de 32 bytes (base64) no build e nos secrets do Worker.
+- [ ] URLs de Site e Redirect do Supabase Auth apontam para o domínio HTTPS final (`https://sincro.<subdominio>.workers.dev` e `https://sincro.<subdominio>.workers.dev/**`).
+- [ ] Migrações aplicadas e conferidas com `npx supabase migration list --remote`.
 - [ ] RLS/SQL validados com `supabase test db` em ambiente com Docker.
-- [ ] `npm run verify` e `npm run test:e2e` aprovados no commit de release.
+- [ ] `npm run verify`, `npm run build:vinext` e `npm run test:e2e` aprovados no commit de release.
+- [ ] Bundle do Worker validado com `npx wrangler deploy --dry-run --config dist/server/wrangler.json` (< 3 MB gzip no plano Free) e CPU por rota crítica monitorada via `npx wrangler tail` (< 10 ms CPU).
 - [ ] `npm audit --omit=dev` sem vulnerabilidades de runtime.
-- [ ] Backup gerenciado do Supabase habilitado e teste de restauração documentado em staging.
+- [ ] Backup do Supabase configurado (ou exportação lógica periódica no plano Free) e teste de restauração documentado em staging.
 - [ ] Monitoramento de disponibilidade do endpoint `/api/health` configurado.
 
 ## Operação

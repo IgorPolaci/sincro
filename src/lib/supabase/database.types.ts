@@ -2306,6 +2306,7 @@ export type Database = {
           deleted_by: string | null
           description: string | null
           id: string
+          is_accessory: boolean
           location: string | null
           minimum_stock: number
           name: string
@@ -2330,6 +2331,7 @@ export type Database = {
           deleted_by?: string | null
           description?: string | null
           id?: string
+          is_accessory?: boolean
           location?: string | null
           minimum_stock?: number
           name: string
@@ -2354,6 +2356,7 @@ export type Database = {
           deleted_by?: string | null
           description?: string | null
           id?: string
+          is_accessory?: boolean
           location?: string | null
           minimum_stock?: number
           name?: string
@@ -4156,7 +4159,7 @@ export type Database = {
         Args: {
           p_business_unit_id: string
           p_cash_session_id?: string
-          p_customer_id: string
+          p_customer_id?: string | null
           p_discount?: number
           p_items: Json
           p_notes?: string

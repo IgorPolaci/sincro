@@ -17,6 +17,12 @@
 /.next/
 /out/
 
+# vinext & cloudflare workers
+/dist/
+.vinext/
+.wrangler/
+.dev.vars*
+
 # production
 /build
 

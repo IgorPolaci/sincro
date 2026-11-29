@@ -9,7 +9,6 @@ import {
   ClipboardList,
   Headphones,
   Home,
-  Landmark,
   LogOut,
   Menu,
   MessageCircleMore,
@@ -58,14 +57,12 @@ const assistanceGroups: NavGroup[] = [
       { href: "/produtos", label: "Peças e produtos", icon: Package },
       { href: "/estoque", label: "Estoque", icon: Warehouse },
       { href: "/vendas", label: "Venda no balcão", icon: ShoppingCart },
-      { href: "/financeiro/fluxo-de-caixa", label: "Caixa", icon: Landmark },
     ],
   },
   {
     label: "Gestão",
     icon: BarChart3,
     items: [
-      { href: "/financeiro", label: "Financeiro", icon: Landmark },
       { href: "/relatorios", label: "Relatórios", icon: BarChart3 },
       { href: "/auditoria", label: "Auditoria", icon: ShieldCheck },
     ],
@@ -77,6 +74,7 @@ const deliveryGroups: NavGroup[] = [
     icon: ClipboardList,
     items: [
       { href: "/pedidos", label: "Gestão de pedidos", icon: ClipboardList, description: "Funil e histórico de vendas" },
+      { href: "/vendas", label: "Venda no balcão", icon: ShoppingCart, description: "PDV presencial da loja" },
       { href: "/clientes", label: "Clientes", icon: Users, description: "Base compartilhada" },
     ],
   },
@@ -95,7 +93,6 @@ const deliveryGroups: NavGroup[] = [
     icon: BarChart3,
     items: [
       { href: "/estoque", label: "Estoque", icon: Warehouse },
-      { href: "/financeiro", label: "Financeiro", icon: Landmark },
       { href: "/relatorios", label: "Relatórios", icon: BarChart3 },
       { href: "/auditoria", label: "Auditoria", icon: ShieldCheck },
     ],

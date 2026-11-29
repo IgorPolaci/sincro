@@ -49,8 +49,9 @@ export function SaleForm({products,customers,cashSessionId}:{products:Product[];
   function submit(event:FormEvent){
     event.preventDefault();setError(undefined);
     startTransition(async()=>{
+      const normalizedCustomerId=customerId.trim()||null;
       const result=await completeSale({
-        customerId:customerId||null,cashSessionId,discount:Number(discount)||0,notes,
+        customerId:normalizedCustomerId,cashSessionId,discount:Number(discount)||0,notes,
         items:cart.map(item=>({product_id:item.id,quantity:item.quantity})),
         payments:payments.map(payment=>({...payment,amount:Number(payment.amount)})),
       });
@@ -79,7 +80,7 @@ export function SaleForm({products,customers,cashSessionId}:{products:Product[];
         </div>
       </section>
       <section className="rounded-xl border bg-white p-5"><h2 className="font-semibold">Cliente e observações</h2><div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <label className="text-sm font-medium">Cliente<select value={customerId} onChange={event=>setCustomerId(event.target.value)} className="mt-2 h-10 w-full rounded-lg border bg-white px-3"><option value="">Consumidor não identificado</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
+        <label className="text-sm font-medium">Cliente (opcional)<select value={customerId} onChange={event=>setCustomerId(event.target.value)} className="mt-2 h-10 w-full rounded-lg border bg-white px-3"><option value="">Sem cliente vinculado</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
         <label className="text-sm font-medium">Desconto<Input className="mt-2" type="number" min="0" max={subtotal} step="0.01" value={discount} onChange={event=>setDiscount(event.target.value)}/></label>
         <label className="text-sm font-medium sm:col-span-2">Observações<textarea value={notes} onChange={event=>setNotes(event.target.value)} maxLength={1000} className="mt-2 min-h-24 w-full rounded-lg border p-3 text-sm"/></label>
       </div></section>

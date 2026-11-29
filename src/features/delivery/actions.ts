@@ -9,7 +9,7 @@ import { rateLimit } from "@/lib/rate-limit";
 export type PublicOrderResult = {
   error?: string;
   code?:
-    "STORE_CLOSED" | "UNAVAILABLE" | "OUT_OF_STOCK" | "MINIMUM_ORDER" | "INVALID_COUPON" | "INVALID_CHANGE" | "UNKNOWN";
+  "STORE_CLOSED" | "UNAVAILABLE" | "OUT_OF_STOCK" | "MINIMUM_ORDER" | "INVALID_COUPON" | "INVALID_CHANGE" | "UNKNOWN";
   order?: { number: string; public_code: string; total: number };
 };
 export type OrderActionState = { error?: string; success?: string };
@@ -56,7 +56,7 @@ export async function transitionOrder(_: OrderActionState, formData: FormData): 
   if (error) return { error: mapOrderError(error.message) };
   revalidatePath("/pedidos");
   revalidatePath("/estoque");
-  revalidatePath("/financeiro/fluxo-de-caixa");
+  revalidatePath("/relatorios");
   revalidatePath("/dashboard");
   return { success: "Status atualizado." };
 }

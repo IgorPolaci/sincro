@@ -2,6 +2,7 @@
   "name": "sincro",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "engines": {
     "node": ">=24 <25"
   },
@@ -9,6 +10,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "dev:vinext": "vite dev --port 3001",
+    "build:vinext": "vite build",
+    "start:vinext": "wrangler dev --config dist/server/wrangler.json",
+    "deploy:vinext": "vinext-cloudflare deploy --config dist/server/wrangler.json",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -30,14 +35,18 @@
     "date-fns": "^4.1.0",
     "lucide-react": "^0.544.0",
     "next": "16.3.8",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-hook-form": "^7.63.0",
+    "react-server-dom-webpack": "^19.3.1",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.3.1",
+    "vinext": "^1.4.6",
+    "@vinext/cloudflare": "^1.4.0",
     "zod": "^4.1.11"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.70.1",
     "@playwright/test": "^1.55.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6.9.1",
@@ -45,7 +54,9 @@
     "@types/node": "^24.19.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@vitest/coverage-v8": "^3.2.7",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-rsc": "^0.5.39",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9",
     "eslint-config-next": "16.3.8",
     "jsdom": "^27.0.0",
@@ -53,6 +64,8 @@
     "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "^4",
     "typescript": "^5.9.2",
-    "vitest": "^3.2.4"
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.168.0"
   }
 }

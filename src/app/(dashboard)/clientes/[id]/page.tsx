@@ -13,7 +13,6 @@ const tabs = [
   { id: "endereco", label: "Endereço" },
   { id: "compras", label: "Compras" },
   { id: "orcamentos", label: "Orçamentos" },
-  { id: "financeiro", label: "Financeiro" },
   { id: "historico", label: "Histórico" },
 ] as const;
 
@@ -63,19 +62,11 @@ type Quote = {
   valid_until: string | null;
   created_at: string;
 };
-type Receivable = {
-  id: string;
-  description: string;
-  amount: number | string;
-  due_date: string;
-  paid_at: string | null;
-  status: string;
-  created_at: string;
-};
 type TimelineEvent = { id: string; title: string; description: string; date: string; href?: string };
 
 export default async function CustomerDetail({ params, searchParams }: PageProps<"/clientes/[id]">) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
+  if (query.aba === "financeiro") notFound();
   const activeTab = isTab(query.aba) ? query.aba : "dados";
   const supabase = await createClient();
   const { data } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
@@ -115,7 +106,6 @@ async function CustomerTabContent({ tab, customer }: { tab: TabId; customer: Cus
   if (tab === "endereco") return <Addresses customerId={customer.id} />;
   if (tab === "compras") return <Purchases customerId={customer.id} />;
   if (tab === "orcamentos") return <Quotes customerId={customer.id} />;
-  if (tab === "financeiro") return <Financial customerId={customer.id} />;
   return <History customer={customer} />;
 }
 
@@ -294,56 +284,6 @@ async function Quotes({ customerId }: { customerId: string }) {
         </Link>
       ))}
     </Card>
-  );
-}
-
-async function Financial({ customerId }: { customerId: string }) {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("accounts_receivable")
-    .select("id,description,amount,due_date,paid_at,status,created_at")
-    .eq("customer_id", customerId)
-    .order("due_date", { ascending: false });
-  const receivables = (data ?? []) as Receivable[];
-  const pending = receivables
-    .filter((item) => ["PENDING", "PARTIAL", "OVERDUE"].includes(item.status))
-    .reduce((sum, item) => sum + Number(item.amount), 0);
-  const paid = receivables.filter((item) => item.status === "PAID").reduce((sum, item) => sum + Number(item.amount), 0);
-  return (
-    <div className="space-y-4">
-      <Card className="grid gap-4 p-5 sm:grid-cols-3">
-        <Metric label="A receber" value={formatCurrency(pending)} />
-        <Metric label="Recebido" value={formatCurrency(paid)} />
-        <Metric label="Lançamentos" value={String(receivables.length)} />
-      </Card>
-      <Card>
-        {receivables.length ? (
-          <div className="divide-y">
-            {receivables.map((receivable) => (
-              <div
-                key={receivable.id}
-                className="grid gap-3 px-5 py-4 text-sm sm:grid-cols-[1fr_160px_130px] sm:items-center"
-              >
-                <div>
-                  <p className="font-semibold">{receivable.description}</p>
-                  <p className="text-muted mt-1 text-xs">
-                    Vencimento {formatDate(receivable.due_date)}
-                    {receivable.paid_at ? ` · pago em ${formatDate(receivable.paid_at)}` : ""}
-                  </p>
-                </div>
-                <StatusBadge status={receivable.status} />
-                <strong className="sm:text-right">{formatCurrency(receivable.amount)}</strong>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            title="Nenhum lançamento financeiro"
-            description="Contas a receber vinculadas ao cliente aparecerão aqui."
-          />
-        )}
-      </Card>
-    </div>
   );
 }
 

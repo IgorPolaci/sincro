@@ -23,8 +23,11 @@ npm run lint
 npm run typecheck
 npm run test
 npm run build
+npm run build:vinext
 npm run test:e2e
 ```
+
+Para executar e validar no runtime local do Cloudflare Workers (`workerd`), veja [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Fases
 
