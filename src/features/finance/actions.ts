@@ -32,9 +32,9 @@ export async function settlePayable(_: FinanceState, formData: FormData): Promis
   const { error } = await supabase.rpc("settle_account_payable", {
     p_payable_id: parsed.data.payableId,
     p_payment_method: parsed.data.paymentMethod,
-    p_cash_session_id: parsed.data.cashSessionId,
+    p_cash_session_id: undefined,
   });
-  if (error) return { error: error.message.includes("caixa") ? error.message : "Não foi possível quitar a conta." };
+  if (error) return { error: "Não foi possível quitar a conta." };
   revalidatePath("/vendas");
   revalidatePath("/vendas/nova");
   revalidatePath("/dashboard");

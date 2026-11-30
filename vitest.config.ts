@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
+    pool: "threads",
     exclude: ["e2e/**", "node_modules/**", ".next/**", "dist/**", ".vinext/**", ".wrangler/**"],
     coverage: { provider: "v8", reporter: ["text", "html"] },
   },

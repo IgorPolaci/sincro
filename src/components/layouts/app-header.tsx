@@ -47,7 +47,7 @@ const assistanceGroups: NavGroup[] = [
         icon: ClipboardList,
         description: "Abrir atendimento técnico",
       },
-      { href: "/clientes", label: "Clientes", icon: Users, description: "Base compartilhada" },
+      { href: "/clientes", label: "Clientes", icon: Users, description: "Clientes da assistência" },
     ],
   },
   {
@@ -75,7 +75,7 @@ const deliveryGroups: NavGroup[] = [
     items: [
       { href: "/pedidos", label: "Gestão de pedidos", icon: ClipboardList, description: "Funil e histórico de vendas" },
       { href: "/vendas", label: "Venda no balcão", icon: ShoppingCart, description: "PDV presencial da loja" },
-      { href: "/clientes", label: "Clientes", icon: Users, description: "Base compartilhada" },
+      { href: "/clientes", label: "Clientes", icon: Users, description: "Clientes da loja" },
     ],
   },
   {

@@ -92,8 +92,6 @@ export default async function ServiceOrderDetailPage({
     { data: checklist },
     { data: photos },
     { data: products },
-    { data: cashSessions },
-    { data: orderPayments },
   ] = await Promise.all([
     supabase
       .from("service_order_statuses")
@@ -139,13 +137,6 @@ export default async function ServiceOrderDetailPage({
       .eq("active", true)
       .is("deleted_at", null)
       .order("name"),
-    supabase
-      .from("cash_sessions")
-      .select("id")
-      .eq("business_unit_id", order.business_unit_id)
-      .eq("status", "OPEN")
-      .limit(1),
-    supabase.from("service_order_payments").select("method,amount,status").eq("service_order_id", id),
   ]);
   const photoRows = (photos ?? []) as Photo[];
   if (photoRows.length) {
@@ -186,9 +177,6 @@ export default async function ServiceOrderDetailPage({
       status.code !== "FATURADO" &&
       !(currentStatus.code === "FATURADO" && ["CANCELADO", "ESTORNADO"].includes(status.code)),
   );
-  const cashSessionId = cashSessions?.[0]?.id ?? null;
-  const hasCashPayment =
-    orderPayments?.some((payment) => payment.method === "CASH" && payment.status === "PAID") ?? false;
   const { data: notes } = await supabase
     .from("service_order_notes")
     .select("id,note,internal,created_at,profiles!service_order_notes_created_by_fkey(name)")
@@ -432,17 +420,13 @@ export default async function ServiceOrderDetailPage({
               {itemChangesAllowed && (
                 <Card className="p-6">
                   <h2 className="mb-4 font-semibold">Faturamento</h2>
-                  <ServiceOrderBillingForm serviceOrderId={id} amount={remaining} cashSessionId={cashSessionId} />
+                  <ServiceOrderBillingForm serviceOrderId={id} amount={remaining} />
                 </Card>
               )}
               {currentStatus.code === "FATURADO" && (
                 <Card className="p-6">
                   <h2 className="mb-4 font-semibold">Estorno</h2>
-                  <ServiceOrderRefundForm
-                    serviceOrderId={id}
-                    cashSessionId={cashSessionId}
-                    hasCashPayment={hasCashPayment}
-                  />
+                  <ServiceOrderRefundForm serviceOrderId={id} />
                 </Card>
               )}
             </>

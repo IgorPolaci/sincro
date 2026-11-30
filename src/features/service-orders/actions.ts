@@ -44,17 +44,45 @@ export async function changeServiceOrderStatus(_: ServiceOrderActionState, formD
   return {};
 }
 
+export async function updateServiceOrderStatus(input: {
+  serviceOrderId: string;
+  statusCode: string;
+  note?: string;
+}): Promise<{ success?: boolean; error?: string }> {
+  const parsed = serviceOrderStatusSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  const { current } = await getBusinessUnitContext();
+  if (!current) return { error: "Selecione uma unidade operacional." };
+  if (!(await can({ businessUnitId: current.id }, "service_order.update"))) {
+    return { error: "Você não possui permissão para alterar o status da O.S." };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_service_order_status", {
+    p_service_order_id: parsed.data.serviceOrderId,
+    p_status_code: parsed.data.statusCode,
+    p_note: parsed.data.note ?? undefined,
+  });
+  if (error) {
+    if (error.message.includes("motivo")) return { error: "Informe o motivo do cancelamento." };
+    if (error.message.includes("Acesso negado")) return { error: "Acesso negado para esta transição." };
+    return { error: error.message || "Não foi possível alterar o status da O.S." };
+  }
+  revalidatePath("/ordens-de-servico");
+  revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`);
+  return { success: true };
+}
+
 export async function billServiceOrder(input: unknown): Promise<ServiceOrderBillingResult> {
   const parsed = serviceOrderBillingSchema.safeParse(input); if (!parsed.success) return { error: parsed.error.issues[0]?.message };
-  const supabase = await createClient(); const { error } = await supabase.rpc('bill_service_order', { p_service_order_id: parsed.data.serviceOrderId, p_payments: parsed.data.payments, p_cash_session_id: parsed.data.cashSessionId ?? undefined });
-  if (error) return { error: error.message.includes('Estoque insuficiente') ? error.message : error.message.includes('caixa') ? error.message : error.message.includes('Pagamentos') ? 'A soma dos pagamentos deve ser igual ao restante da O.S.' : 'Não foi possível faturar a O.S.' };
-  revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`); revalidatePath('/ordens-de-servico'); revalidatePath('/estoque'); revalidatePath('/relatorios'); return { success: 'O.S. faturada com estoque e caixa atualizados.' };
+  const supabase = await createClient(); const { error } = await supabase.rpc('bill_service_order', { p_service_order_id: parsed.data.serviceOrderId, p_payments: parsed.data.payments, p_cash_session_id: undefined });
+  if (error) return { error: error.message.includes('Estoque insuficiente') ? error.message : error.message.includes('Pagamentos') ? 'A soma dos pagamentos deve ser igual ao restante da O.S.' : 'Não foi possível faturar a O.S.' };
+  revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`); revalidatePath('/ordens-de-servico'); revalidatePath('/estoque'); revalidatePath('/relatorios'); return { success: 'O.S. faturada com sucesso.' };
 }
 
 export async function refundServiceOrder(_: ServiceOrderBillingResult, formData: FormData): Promise<ServiceOrderBillingResult> {
   const parsed = serviceOrderRefundSchema.safeParse(Object.fromEntries(formData)); if (!parsed.success) return { error: parsed.error.issues[0]?.message };
-  const supabase = await createClient(); const { error } = await supabase.rpc('reverse_service_order_billing', { p_service_order_id: parsed.data.serviceOrderId, p_reason: parsed.data.reason, p_cash_session_id: parsed.data.cashSessionId ?? undefined });
-  if (error) return { error: error.message.includes('caixa') ? error.message : 'Não foi possível estornar a O.S.' };
+  const supabase = await createClient(); const { error } = await supabase.rpc('reverse_service_order_billing', { p_service_order_id: parsed.data.serviceOrderId, p_reason: parsed.data.reason, p_cash_session_id: undefined });
+  if (error) return { error: 'Não foi possível estornar a O.S.' };
   revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`); revalidatePath('/ordens-de-servico'); revalidatePath('/estoque'); revalidatePath('/relatorios'); return { success: 'Faturamento estornado e estoque revertido.' };
 }
 

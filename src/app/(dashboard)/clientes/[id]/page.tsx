@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getBusinessUnitContext, type BusinessUnit } from "@/lib/business-units";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -30,6 +31,7 @@ type Customer = {
   birth_date: string | null;
   notes: string | null;
   active: boolean;
+  business_unit_id?: string;
   created_at: string;
   updated_at: string;
 };
@@ -64,12 +66,23 @@ type Quote = {
 };
 type TimelineEvent = { id: string; title: string; description: string; date: string; href?: string };
 
-export default async function CustomerDetail({ params, searchParams }: PageProps<"/clientes/[id]">) {
-  const [{ id }, query] = await Promise.all([params, searchParams]);
+type PageProps = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ aba?: string; [key: string]: string | string[] | undefined }>;
+};
+
+export default async function CustomerDetail({ params, searchParams }: PageProps) {
+  const [{ id }, query, { current }] = await Promise.all([params, searchParams, getBusinessUnitContext()]);
   if (query.aba === "financeiro") notFound();
+  if (!current) notFound();
   const activeTab = isTab(query.aba) ? query.aba : "dados";
   const supabase = await createClient();
-  const { data } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
+  const { data } = await supabase
+    .from("customers")
+    .select("*")
+    .eq("id", id)
+    .eq("business_unit_id", current.id)
+    .maybeSingle();
   if (!data) notFound();
   const customer = data as Customer;
 
@@ -96,16 +109,16 @@ export default async function CustomerDetail({ params, searchParams }: PageProps
           </Link>
         ))}
       </nav>
-      <CustomerTabContent tab={activeTab} customer={customer} />
+      <CustomerTabContent tab={activeTab} customer={customer} unit={current} />
     </>
   );
 }
 
-async function CustomerTabContent({ tab, customer }: { tab: TabId; customer: Customer }) {
+async function CustomerTabContent({ tab, customer, unit }: { tab: TabId; customer: Customer; unit: BusinessUnit }) {
   if (tab === "dados") return <GeneralData customer={customer} />;
   if (tab === "endereco") return <Addresses customerId={customer.id} />;
-  if (tab === "compras") return <Purchases customerId={customer.id} />;
-  if (tab === "orcamentos") return <Quotes customerId={customer.id} />;
+  if (tab === "compras") return <Purchases customerId={customer.id} unit={unit} />;
+  if (tab === "orcamentos") return <Quotes customerId={customer.id} unit={unit} />;
   return <History customer={customer} />;
 }
 
@@ -168,24 +181,43 @@ async function Addresses({ customerId }: { customerId: string }) {
   );
 }
 
-async function Purchases({ customerId }: { customerId: string }) {
+async function Purchases({ customerId, unit }: { customerId: string; unit: BusinessUnit }) {
   const supabase = await createClient();
+
+  const salesPromise =
+    unit.type === "STORE_DELIVERY"
+      ? supabase
+          .from("sales")
+          .select("id,number,status,total,created_at")
+          .eq("customer_id", customerId)
+          .eq("business_unit_id", unit.id)
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] });
+
+  const ordersPromise =
+    unit.type === "STORE_DELIVERY"
+      ? supabase
+          .from("online_orders")
+          .select("id,number,status,total,created_at")
+          .eq("customer_id", customerId)
+          .eq("business_unit_id", unit.id)
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] });
+
+  const serviceOrdersPromise =
+    unit.type === "TECHNICAL_ASSISTANCE"
+      ? supabase
+          .from("service_orders")
+          .select("id,number,total,created_at,service_order_statuses(name)")
+          .eq("customer_id", customerId)
+          .eq("business_unit_id", unit.id)
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] });
+
   const [salesResult, ordersResult, serviceOrdersResult] = await Promise.all([
-    supabase
-      .from("sales")
-      .select("id,number,status,total,created_at")
-      .eq("customer_id", customerId)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("online_orders")
-      .select("id,number,status,total,created_at")
-      .eq("customer_id", customerId)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("service_orders")
-      .select("id,number,total,created_at,service_order_statuses(name)")
-      .eq("customer_id", customerId)
-      .order("created_at", { ascending: false }),
+    salesPromise,
+    ordersPromise,
+    serviceOrdersPromise,
   ]);
   const purchases: Purchase[] = [
     ...(salesResult.data ?? []).map((row) => ({ ...row, source: "SALE" as const })),
@@ -203,8 +235,8 @@ async function Purchases({ customerId }: { customerId: string }) {
     return (
       <Card>
         <EmptyState
-          title="Nenhuma compra encontrada"
-          description="Vendas, pedidos online e ordens de serviço deste cliente aparecerão aqui."
+          title="Nenhuma operação encontrada nesta unidade"
+          description="Operações deste cliente no ambiente ativo aparecerão aqui."
         />
       </Card>
     );
@@ -247,12 +279,13 @@ async function Purchases({ customerId }: { customerId: string }) {
   );
 }
 
-async function Quotes({ customerId }: { customerId: string }) {
+async function Quotes({ customerId, unit }: { customerId: string; unit: BusinessUnit }) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("quotes")
     .select("id,number,status,total,valid_until,created_at")
     .eq("customer_id", customerId)
+    .eq("business_unit_id", unit.id)
     .is("deleted_at", null)
     .order("created_at", { ascending: false });
   const quotes = (data ?? []) as Quote[];

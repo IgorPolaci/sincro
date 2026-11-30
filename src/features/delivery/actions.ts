@@ -3,22 +3,90 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { publicOrderSchema, transitionOrderSchema } from "@/lib/validations/delivery";
+import { publicOrderSchema, quoteOrderSchema, transitionOrderSchema } from "@/lib/validations/delivery";
 import { rateLimit } from "@/lib/rate-limit";
+
+export type PublicOrderQuote = {
+  subtotal: number;
+  delivery_fee: number;
+  discount: number;
+  total: number;
+  coupon: {
+    code: string;
+    valid: boolean;
+    discount: number;
+    message: string | null;
+  };
+  items: Array<{
+    product_id: string;
+    name: string;
+    quantity: number;
+    unit_price: number;
+    total: number;
+  }>;
+};
 
 export type PublicOrderResult = {
   error?: string;
   code?:
-  "STORE_CLOSED" | "UNAVAILABLE" | "OUT_OF_STOCK" | "MINIMUM_ORDER" | "INVALID_COUPON" | "INVALID_CHANGE" | "UNKNOWN";
+    | "STORE_CLOSED"
+    | "UNAVAILABLE"
+    | "OUT_OF_STOCK"
+    | "MINIMUM_ORDER"
+    | "INVALID_COUPON"
+    | "INVALID_CHANGE"
+    | "PRICE_CHANGED"
+    | "UNKNOWN";
   order?: { number: string; public_code: string; total: number };
+  newQuote?: PublicOrderQuote;
 };
+
 export type OrderActionState = { error?: string; success?: string };
+
+export async function quotePublicOrder(input: unknown): Promise<{ error?: string; quote?: PublicOrderQuote }> {
+  const parsed = quoteOrderSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados da cotação inválidos." };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("quote_public_order", {
+    p_slug: parsed.data.slug,
+    p_fulfillment: parsed.data.fulfillment,
+    p_delivery_zone_id: parsed.data.deliveryZoneId ?? undefined,
+    p_coupon_code: parsed.data.couponCode ?? undefined,
+    p_items: parsed.data.items,
+  });
+
+  if (error) {
+    return { error: error.message || "Não foi possível calcular o resumo do pedido." };
+  }
+
+  return { quote: data as PublicOrderQuote };
+}
+
+export async function recordCheckoutAttemptAction(input: {
+  slug: string;
+  sessionToken: string;
+  hadCouponAttempt: boolean;
+  couponCode?: string | null;
+}): Promise<{ success: boolean; error?: string }> {
+  if (!input.slug || !input.sessionToken) return { success: false, error: "Parâmetros inválidos." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("record_checkout_attempt", {
+    p_slug: input.slug,
+    p_session_token: input.sessionToken,
+    p_had_coupon_attempt: input.hadCouponAttempt,
+    p_coupon_code: input.couponCode ?? undefined,
+  });
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
 
 export async function createPublicOrder(input: unknown): Promise<PublicOrderResult> {
   const parsed = publicOrderSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Revise o pedido." };
   const limit = await rateLimit("public-checkout", `${parsed.data.slug}:${parsed.data.customerPhone}`, 8, 900);
   if (!limit.allowed) return { error: `Muitas tentativas. Aguarde ${limit.retryAfter} segundos.` };
+
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("create_public_order", {
     p_slug: parsed.data.slug,
@@ -32,11 +100,31 @@ export async function createPublicOrder(input: unknown): Promise<PublicOrderResu
     p_coupon_code: parsed.data.couponCode || null,
     p_items: parsed.data.items,
     p_notes: parsed.data.notes || null,
+    p_checkout_token: parsed.data.checkoutToken ?? undefined,
+    p_expected_total: parsed.data.expectedTotal ?? undefined,
   });
+
   if (error) {
+    if (error.message.includes("PRECO_ALTERADO:")) {
+      const rawJson = error.message.split("PRECO_ALTERADO:")[1];
+      try {
+        const newQuote = JSON.parse(rawJson);
+        return {
+          error: "O total do pedido foi alterado durante a confirmação. Por favor, revise o novo resumo e confirme novamente.",
+          code: "PRICE_CHANGED",
+          newQuote,
+        };
+      } catch {
+        return {
+          error: "O total do pedido foi alterado durante a confirmação. Por favor, revise o novo resumo e confirme novamente.",
+          code: "PRICE_CHANGED",
+        };
+      }
+    }
     const mapped = mapPublicOrderError(error.message);
     return { error: mapped.error, code: mapped.code };
   }
+
   const order = data as { number: string; public_code: string; total: number };
   return { order };
 }
@@ -51,7 +139,7 @@ export async function transitionOrder(_: OrderActionState, formData: FormData): 
     p_order_id: parsed.data.orderId,
     p_status: parsed.data.status,
     p_notes: parsed.data.notes || null,
-    p_cash_session_id: parsed.data.cashSessionId,
+    p_cash_session_id: undefined,
   });
   if (error) return { error: mapOrderError(error.message) };
   revalidatePath("/pedidos");
@@ -59,6 +147,33 @@ export async function transitionOrder(_: OrderActionState, formData: FormData): 
   revalidatePath("/relatorios");
   revalidatePath("/dashboard");
   return { success: "Status atualizado." };
+}
+
+export type CheckoutConversionMetrics = {
+  initiated: number;
+  completed: number;
+  conversion_rate: number;
+  with_coupon: { initiated: number; completed: number; conversion_rate: number };
+  without_coupon: { initiated: number; completed: number; conversion_rate: number };
+};
+
+export async function getCheckoutConversionMetricsAction(
+  from?: string,
+  to?: string,
+): Promise<{
+  error?: string;
+  metrics?: CheckoutConversionMetrics;
+}> {
+  const { current } = await getBusinessUnitContext();
+  if (!current) return { error: "Selecione uma unidade operacional." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("get_checkout_conversion_metrics", {
+    p_business_unit_id: current.id,
+    p_from: from ? `${from}T00:00:00-03:00` : undefined,
+    p_to: to ? `${to}T23:59:59.999-03:00` : undefined,
+  });
+  if (error) return { error: error.message };
+  return { metrics: data as unknown as CheckoutConversionMetrics };
 }
 
 function mapOrderError(message: string) {
@@ -75,6 +190,7 @@ function mapOrderError(message: string) {
     if (message.includes(known)) return message;
   return "Não foi possível processar o pedido.";
 }
+
 function mapPublicOrderError(message: string): Pick<PublicOrderResult, "error" | "code"> {
   if (message.includes("Loja fechada"))
     return { error: "Loja fechada. Tente novamente no próximo horário de funcionamento.", code: "STORE_CLOSED" };

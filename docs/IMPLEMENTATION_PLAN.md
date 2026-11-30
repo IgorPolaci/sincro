@@ -1,14 +1,18 @@
-# Plano de implementação — sistema unificado
+# Plano de implementação — ambientes independentes
 
-O Sincro atende, na mesma organização, dois segmentos do cliente: assistência técnica e loja/delivery. Clientes, catálogo, usuários e visão consolidada são compartilhados; estoque, vendas operacionais e caixa são sempre vinculados a uma unidade operacional. A regra norteadora é: nenhuma ação crítica pode causar perda de informação sem histórico, rastreabilidade ou recuperação.
+O Sincro atende, na mesma organização, dois segmentos do cliente: assistência técnica e loja/delivery. Diferente da modelagem anterior com base compartilhada, **Loja/Delivery e Assistência Técnica são ambientes independentes**, inclusive para quem opera os dois:
+- Clientes, catálogo de produtos, saldos de estoque, movimentações, caixas e relatórios são restritos à unidade operacional ativa.
+- Transferências de estoque entre Assistência Técnica e Loja/Delivery são proibidas.
+- É permitido o mesmo SKU e clientes homônimos entre ambientes distintos.
+- Relatórios não operam mais em modo "all" (consolidado); indicadores refletem as "Vendas da unidade" com composição estrita de canais (balcão na conclusão, delivery na entrega, O.S. no evento faturado).
+- A regra norteadora é: nenhuma ação crítica pode causar perda de informação sem histórico, rastreabilidade ou recuperação.
 
 ## Unidades operacionais
 
-- `Assistência Técnica`: ordens de serviço, equipamentos, serviços, peças, garantia, laudos e retirada.
-- `Loja e Delivery`: PDV, catálogo online, pedidos, entrega, cupons e fidelidade.
-- Cada unidade possui estoque e caixa independentes.
-- A organização pode consolidar clientes, produtos, financeiro, auditoria e relatórios, sem misturar saldos operacionais.
-- Após autenticar, o usuário escolhe o negócio que deseja operar. A navegação, o painel e os atalhos exibem somente os módulos relevantes ao segmento selecionado.
+- `Assistência Técnica`: ordens de serviço (com Kanban e priorização em retirada), equipamentos, serviços, peças/catálogo técnico e garantia.
+- `Loja e Delivery`: PDV de balcão (cliente opcional), catálogo comercial, pedidos online, vitrine pública com cotação dinâmica no servidor, checkout com validação de cupons e entrega.
+- Cada unidade possui clientes, catálogo, estoque, caixa e histórico estritamente independentes.
+- Usuários autenticados operam o ambiente ativo selecionado. A navegação, painel, atalhos, relatórios e buscas exibem apenas dados da unidade selecionada. Ao trocar de ambiente, qualquer cache, filtro ou resposta em trânsito é imediatamente descartado.
 
 ## Fases de execução
 
@@ -16,16 +20,16 @@ O Sincro atende, na mesma organização, dois segmentos do cliente: assistência
 |---|---|---|
 | 0 | Next.js, TypeScript, qualidade, Supabase, CI e documentação | aplicação compila e pipeline passa |
 | 1 | organizações, unidades operacionais, perfis, autenticação e RBAC/RLS | usuário ativo acessa apenas sua organização e unidades válidas |
-| 2 | clientes, endereços, fornecedores, catálogo, lixeira e auditoria | cadastros compartilhados com CRUD e recuperação |
-| 3 | estoque independente por unidade e transferências | todo saldo pertence a uma unidade e toda alteração gera movimento |
+| 2 | clientes e catálogo isolados por unidade, lixeira e auditoria | cadastros estritamente vinculados ao ambiente ativo com CRUD e recuperação |
+| 3 | estoque independente por unidade e bloqueio de transferências cruzadas | todo saldo pertence a uma unidade; proibida transferência entre tipos diferentes de ambiente |
 | 4 | caixas independentes, abertura, suprimento, sangria e fechamento | sessões conciliáveis e auditadas por unidade |
-| 5 | equipamentos, serviços, check-lists e configurações de O.S. | cadastros técnicos completos |
-| 6 | O.S., fotos, peças, laudo, garantia, faturamento e retirada | ciclo técnico completo e rastreável |
+| 5 | equipamentos, serviços, check-lists e configurações de O.S. | cadastros técnicos completos no ambiente de assistência |
+| 6 | O.S., fotos, peças, laudo, garantia, faturamento, retirada e Kanban | ciclo técnico completo, quadro Kanban com drag & drop e acessibilidade |
 | 7 | impressão A4/58/80 mm e comunicação por WhatsApp | documentos e avisos reproduzíveis e auditados |
-| 8 | PDV, múltiplos pagamentos, Pix, cancelamento e estorno | venda transacional baixa o estoque da unidade correta |
-| 9 | catálogo público, carrinho, checkout, Kanban e delivery | pedido online percorre o fluxo até entrega/retirada |
+| 8 | PDV, múltiplos pagamentos, Pix, cancelamento e estorno | venda transacional (com cliente opcional) baixa o estoque da unidade correta |
+| 9 | catálogo público, carrinho, checkout com cotação dinâmica no servidor e delivery | pedido online com cotação, cupons, reconfirmação e métrica de conversão |
 | 10 | cupons, fidelidade, áreas/taxas de entrega e impressão automática | operação comercial completa |
-| 11 | financeiro consolidado, KPIs, relatórios e exportações | visão por unidade e consolidada, com exportação auditada |
+| 11 | indicadores e relatórios da unidade, ranking para reposição e exportações | visão estrita por unidade ("Vendas da unidade"), ranking com saldo atual e mínimo, exportação auditada |
 | 12 | importação, backup, restore drill e homologação | recuperação real e cenários críticos aprovados |
 
 ## Estado em 11/10/2026

@@ -3,39 +3,29 @@ import { Plus } from "lucide-react";
 import { z } from "zod";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SearchBar } from "@/components/shared/search-bar";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import {
+  ServiceOrdersKanban,
+  type KanbanOrder,
+  type KanbanStatus,
+} from "@/features/service-orders/service-orders-kanban";
 
-type OrderRow = {
-  id: string;
-  number: string;
-  equipment_name: string;
-  imei: string | null;
-  total: number | string;
-  created_at: string;
-  customers: { name: string; document: string | null } | null;
-  service_order_statuses: { name: string; color: string } | null;
-};
-const tone = (color?: string): "neutral" | "success" | "warning" | "danger" =>
-  color === "emerald"
-    ? "success"
-    : color === "amber" || color === "orange"
-      ? "warning"
-      : color === "red"
-        ? "danger"
-        : "neutral";
+export const metadata = { title: "Ordens de serviço — Quadro Kanban" };
 
-export default async function ServiceOrdersPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const [{ q: rawQuery = "" }, supabase, { current }] = await Promise.all([
+export default async function ServiceOrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; status?: string }>;
+}) {
+  const [{ q: rawQuery = "", status: rawStatus }, supabase, { current }] = await Promise.all([
     searchParams,
     createClient(),
     getBusinessUnitContext(),
   ]);
-  const q = z.string().trim().max(80).catch("").parse(rawQuery);
+
   if (current?.type !== "TECHNICAL_ASSISTANCE")
     return (
       <>
@@ -48,34 +38,98 @@ export default async function ServiceOrdersPage({ searchParams }: { searchParams
         </Card>
       </>
     );
+
+  const q = z.string().trim().max(80).catch("").parse(rawQuery);
+  const activeStatusFilter = rawStatus?.trim() || undefined;
+
+  // 1. Fetch statuses for this assistance unit in operational order
+  const { data: statusesData } = await supabase
+    .from("service_order_statuses")
+    .select("id,code,name,color,position,is_final")
+    .eq("business_unit_id", current.id)
+    .eq("active", true)
+    .order("position", { ascending: true });
+
+  const statuses: KanbanStatus[] = (statusesData ?? []).map((s) => ({
+    id: s.id,
+    code: s.code,
+    name: s.name,
+    color: s.color,
+    position: s.position,
+    is_final: s.is_final,
+  }));
+
+  // 2. Fetch service orders for the active unit
   let query = supabase
     .from("service_orders")
     .select(
-      "id,number,equipment_name,imei,total,created_at,customers(name,document),service_order_statuses(name,color)",
+      "id,number,equipment_name,imei,total,created_at,status_id,customers(name,document),service_order_statuses!inner(id,code,name,color)",
     )
     .eq("business_unit_id", current.id)
     .order("created_at", { ascending: false })
-    .limit(100);
+    .limit(200);
+
   if (q) {
     const term = q.replace(/[,%()]/g, "");
     const { data: matchingCustomers } = await supabase
       .from("customers")
       .select("id")
+      .eq("business_unit_id", current.id)
       .or(`name.ilike.%${term}%,document.ilike.%${term}%`)
       .is("deleted_at", null)
       .limit(100);
+
     const customerFilter = matchingCustomers?.length
       ? `,customer_id.in.(${matchingCustomers.map((customer) => customer.id).join(",")})`
       : "";
     query = query.or(`number.ilike.%${term}%,equipment_name.ilike.%${term}%,imei.ilike.%${term}%${customerFilter}`);
   }
-  const { data } = await query;
-  const rows = (data ?? []) as unknown as OrderRow[];
+
+  const { data: ordersData } = await query;
+
+  // 3. Fetch status history to determine when each order entered its current status
+  const orderIds = (ordersData ?? []).map((o) => o.id);
+  const statusEnteredMap = new Map<string, string>();
+
+  if (orderIds.length > 0) {
+    const { data: historyData } = await supabase
+      .from("service_order_status_history")
+      .select("service_order_id,to_status_id,created_at")
+      .in("service_order_id", orderIds)
+      .order("created_at", { ascending: false });
+
+    for (const h of historyData ?? []) {
+      if (!statusEnteredMap.has(h.service_order_id)) {
+        statusEnteredMap.set(h.service_order_id, h.created_at);
+      }
+    }
+  }
+
+  const kanbanOrders: KanbanOrder[] = (ordersData ?? []).map((row) => {
+    const statusObj = row.service_order_statuses as unknown as { id: string; code: string; name: string; color: string };
+    const cust = row.customers as unknown as { name: string; document: string | null } | null;
+    const enteredAt = statusEnteredMap.get(row.id) ?? row.created_at;
+
+    return {
+      id: row.id,
+      number: row.number,
+      equipment_name: row.equipment_name,
+      imei: row.imei,
+      total: row.total,
+      created_at: row.created_at,
+      status_id: statusObj?.id ?? row.status_id,
+      status_code: statusObj?.code ?? "ORCAMENTO_PENDENTE",
+      status_entered_at: enteredAt,
+      customer_name: cust?.name ?? "Sem cliente vinculado",
+      customer_document: cust?.document ?? null,
+    };
+  });
+
   return (
     <>
       <PageHeader
         title="Ordens de serviço"
-        description="Entrada, diagnóstico, execução, garantia e retirada."
+        description="Quadro operacional Kanban: acompanhe diagnósticos, orçamentos, faturamento e retirada."
         action={
           <Link
             href="/ordens-de-servico/nova"
@@ -86,60 +140,16 @@ export default async function ServiceOrdersPage({ searchParams }: { searchParams
           </Link>
         }
       />
-      <Card>
-        <div className="p-4">
-          <SearchBar placeholder="Número, IMEI, cliente ou CPF" defaultValue={q} />
-        </div>
-        {rows.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-muted border-b bg-slate-50 text-left text-xs uppercase">
-                <tr>
-                  {["O.S.", "Cliente", "Equipamento", "Entrada", "Total", "Status"].map((label) => (
-                    <th key={label} className="px-5 py-3">
-                      {label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {rows.map((order) => (
-                  <tr key={order.id}>
-                    <td className="px-5 py-4">
-                      <Link
-                        href={`/ordens-de-servico/${order.id}`}
-                        className="text-primary font-semibold hover:underline"
-                      >
-                        {order.number}
-                      </Link>
-                    </td>
-                    <td className="px-5 py-4">
-                      <p>{order.customers?.name ?? "—"}</p>
-                      <p className="text-muted text-xs">{order.customers?.document ?? ""}</p>
-                    </td>
-                    <td className="px-5 py-4">
-                      <p className="font-medium">{order.equipment_name}</p>
-                      <p className="text-muted text-xs">{order.imei || "Sem IMEI"}</p>
-                    </td>
-                    <td className="px-5 py-4">{formatDate(order.created_at)}</td>
-                    <td className="px-5 py-4">{formatCurrency(order.total)}</td>
-                    <td className="px-5 py-4">
-                      <Badge tone={tone(order.service_order_statuses?.color)}>
-                        {order.service_order_statuses?.name ?? "—"}
-                      </Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyState
-            title="Nenhuma ordem de serviço"
-            description="Abra a primeira O.S. para iniciar o atendimento técnico."
-          />
-        )}
-      </Card>
+      <div className="space-y-4">
+        <Card className="p-4">
+          <SearchBar placeholder="Buscar por número da O.S., IMEI, cliente ou CPF" defaultValue={q} />
+        </Card>
+        <ServiceOrdersKanban
+          statuses={statuses}
+          initialOrders={kanbanOrders}
+          activeStatusFilter={activeStatusFilter}
+        />
+      </div>
     </>
   );
 }

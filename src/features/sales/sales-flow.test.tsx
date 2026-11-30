@@ -107,7 +107,6 @@ describe("PDV: venda com e sem cliente, cancelamento com reversão e remoção d
           },
         ]}
         customers={[{ id: "e478f4d0-9ea1-4b99-b512-494d53b2977c", name: "Mariana Oliveira" }]}
-        cashSessionId={null}
       />,
     );
 
@@ -131,6 +130,51 @@ describe("PDV: venda com e sem cliente, cancelamento com reversão e remoção d
 
     expect(mockRevalidatePath).not.toHaveBeenCalledWith("/financeiro/fluxo-de-caixa");
     expect(mockPush).toHaveBeenCalledWith("/vendas/sale-no-customer-1");
+  });
+
+  it("permite concluir venda no PDV com pagamento em dinheiro sem exigir sessão de caixa", async () => {
+    mockRpc.mockResolvedValue({ data: "sale-cash-1", error: null });
+
+    render(
+      <SaleForm
+        products={[
+          {
+            id: "550e8400-e29b-41d4-a716-446655440000",
+            name: "Cabo USB-C",
+            sku: "CABO-01",
+            barcode: null,
+            sale_price: 30,
+            stock: 10,
+          },
+        ]}
+        customers={[]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Adicionar/i }));
+
+    const methodSelect = screen.getByDisplayValue("Pix");
+    fireEvent.change(methodSelect, { target: { value: "CASH" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Restante" }));
+
+    expect(screen.queryByText(/Abra o caixa/i)).not.toBeInTheDocument();
+
+    const submitBtn = screen.getByRole("button", { name: "Concluir venda" });
+    expect(submitBtn).not.toBeDisabled();
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(mockRpc).toHaveBeenCalledWith("complete_sale", {
+        p_business_unit_id: unitA.id,
+        p_customer_id: null,
+        p_items: [{ product_id: "550e8400-e29b-41d4-a716-446655440000", quantity: 1 }],
+        p_payments: [{ method: "CASH", amount: 30, reference: "" }],
+        p_discount: 0,
+        p_notes: undefined,
+        p_cash_session_id: undefined,
+      });
+    });
   });
 
   it("preserva venda identificada quando um cliente válido é selecionado e rejeita UUID inválido", async () => {

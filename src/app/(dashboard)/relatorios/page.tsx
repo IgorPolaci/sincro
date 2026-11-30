@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Award, Download, PackageMinus, Receipt, ShoppingBag, TrendingUp } from "lucide-react";
+import { Award, Download, PackageMinus, Receipt, ShoppingBag, TrendingUp, AlertTriangle } from "lucide-react";
 import { z } from "zod";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import {
   buildCounterAccessoriesReport,
-  buildTopSellingProductsReport,
+  buildReplenishmentRankingReport,
+  calculateUnitSales,
   resolveAuthorizedReportScope,
   type ReportCounterSale,
   type ReportCounterSaleItem,
@@ -15,6 +16,7 @@ import {
   type ReportOnlineOrderItem,
   type ReportProductCatalogItem,
   type ReportReturnMovement,
+  type ReportServiceOrder,
 } from "@/features/reports/calculate";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { createClient } from "@/lib/supabase/server";
@@ -25,8 +27,6 @@ const filtersSchema = z.object({
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
 });
-
-type AmountRow = { total: number | string };
 
 export const metadata = { title: "Relatórios" };
 
@@ -41,8 +41,6 @@ export default async function ReportsPage({
   const parsed = filtersSchema.parse(raw);
   const from = parsed.from ?? startDefault;
   const to = parsed.to ?? now.toISOString().slice(0, 10);
-  const fromIso = `${from}T00:00:00Z`;
-  const toIso = `${to}T23:59:59.999Z`;
 
   const [supabase, { current, units }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   const reportScope = resolveAuthorizedReportScope({
@@ -50,129 +48,196 @@ export default async function ReportsPage({
     current,
     units,
   });
-  const scopedIds = reportScope.scopedUnitIds.length
-    ? reportScope.scopedUnitIds
-    : ["00000000-0000-0000-0000-000000000000"];
 
-  const [salesResult, ordersResult, osResult, inventoryResult, productsResult, returnsResult] = await Promise.all([
-    supabase
-      .from("sales")
-      .select(
-        "id,business_unit_id,customer_id,status,subtotal,discount,total,created_at,sale_items(id,sale_id,product_id,product_name,sku,quantity,unit_price,discount,total)",
-      )
-      .in("business_unit_id", scopedIds)
-      .gte("created_at", fromIso)
-      .lte("created_at", toIso),
-    supabase
-      .from("online_orders")
-      .select(
-        "id,business_unit_id,customer_id,status,subtotal,discount,delivery_fee,total,created_at,delivered_at,online_order_items(id,order_id,product_id,product_name,sku,quantity,unit_price,total)",
-      )
-      .in("business_unit_id", scopedIds)
-      .gte("created_at", fromIso)
-      .lte("created_at", toIso),
-    supabase
-      .from("service_orders")
-      .select("total,business_unit_id,service_order_statuses!inner(code)")
-      .in("service_order_statuses.code", ["FATURADO", "FECHADO"])
-      .gte("updated_at", fromIso)
-      .lte("updated_at", toIso)
-      .in("business_unit_id", scopedIds),
-    supabase.from("inventory").select("quantity,products!inner(minimum_stock)").in("business_unit_id", scopedIds),
-    supabase.from("products").select("id,name,sku,is_accessory").is("deleted_at", null),
-    supabase
-      .from("inventory_movements")
-      .select("business_unit_id,product_id,type,quantity,reference_type,reference_id")
-      .in("business_unit_id", scopedIds)
-      .in("type", ["RETURN"])
-      .in("reference_type", ["SALE", "ONLINE_ORDER"])
-      .gte("created_at", fromIso)
-      .lte("created_at", toIso),
-  ]);
+  const selectedUnit = reportScope.selectedUnit ?? current;
+  if (!selectedUnit) {
+    return (
+      <>
+        <PageHeader title="Relatórios" description="Indicadores operacionais e de reposição do ambiente ativo." />
+        <Card className="p-10">
+          <EmptyState title="Nenhuma unidade selecionada" description="Selecione um ambiente operacional para visualizar os relatórios." />
+        </Card>
+      </>
+    );
+  }
 
-  const rawSales = (salesResult.data ?? []) as unknown as (ReportCounterSale & {
-    sale_items?: ReportCounterSaleItem[] | null;
-  })[];
-  const rawOrders = (ordersResult.data ?? []) as unknown as (ReportOnlineOrder & {
-    online_order_items?: ReportOnlineOrderItem[] | null;
-  })[];
+  const unitId = selectedUnit.id;
 
-  const completedSales = rawSales.filter((row) => row.status === "COMPLETED");
-  const deliveredOrders = rawOrders.filter(
-    (row) => row.status === "DELIVERED" && (!row.delivered_at || (row.delivered_at >= fromIso && row.delivered_at <= toIso)),
-  );
-  const billedOperations = [
-    ...completedSales,
-    ...deliveredOrders,
-    ...((osResult.data ?? []) as AmountRow[]),
-  ] as AmountRow[];
+  let readFailure = false;
+  let rawSales: ReportCounterSale[] = [];
+  let rawOrders: ReportOnlineOrder[] = [];
+  let rawServiceOrders: ReportServiceOrder[] = [];
+  const saleItems: ReportCounterSaleItem[] = [];
+  const onlineOrderItems: ReportOnlineOrderItem[] = [];
+  let catalogProducts: ReportProductCatalogItem[] = [];
+  let returnMovements: ReportReturnMovement[] = [];
+  let lowStockCount = 0;
 
-  const revenue = billedOperations.reduce((sum, row) => sum + Number(row.total), 0);
-  const ticket = billedOperations.length ? revenue / billedOperations.length : 0;
-  const lowStock = (inventoryResult.data ?? []).filter(
-    (row) => Number(row.quantity) <= Number((row.products as unknown as { minimum_stock: number }).minimum_stock),
-  ).length;
+  const emptyAsyncResult = Promise.resolve({ data: [] as never[], error: null });
 
-  const saleItems: ReportCounterSaleItem[] = rawSales.flatMap((sale) =>
-    (sale.sale_items ?? []).map((item) => ({ ...item, sale_id: item.sale_id || sale.id })),
-  );
-  const onlineOrderItems: ReportOnlineOrderItem[] = rawOrders.flatMap((order) =>
-    (order.online_order_items ?? []).map((item) => ({ ...item, order_id: item.order_id || order.id })),
-  );
-  const catalogProducts: ReportProductCatalogItem[] = ((productsResult.data ?? []) as unknown as {
-    id: string;
-    name: string;
-    sku: string | null;
-    is_accessory?: boolean | null;
-  }[]).map((product) => ({
-    id: product.id,
-    name: product.name,
-    sku: product.sku,
-    is_accessory: Boolean(product.is_accessory),
-  }));
-  const returnMovements = (returnsResult.data ?? []) as unknown as ReportReturnMovement[];
+  try {
+    const [salesResult, ordersResult, osResult, inventoryResult, productsResult, returnsResult] = await Promise.all([
+      selectedUnit.type === "STORE_DELIVERY" || selectedUnit.type === "TECHNICAL_ASSISTANCE"
+        ? supabase
+            .from("sales")
+            .select(
+              "id,business_unit_id,customer_id,status,subtotal,discount,total,created_at,sale_items(id,sale_id,product_id,product_name,sku,quantity,unit_price,discount,total)",
+            )
+            .eq("business_unit_id", unitId)
+            .gte("created_at", `${from}T00:00:00-03:00`)
+            .lte("created_at", `${to}T23:59:59.999-03:00`)
+        : emptyAsyncResult,
 
-  const authorizedUnitIds = reportScope.authorizedUnits.map((unit) => unit.id);
+      selectedUnit.type === "STORE_DELIVERY"
+        ? supabase
+            .from("online_orders")
+            .select(
+              "id,business_unit_id,customer_id,status,subtotal,discount,delivery_fee,total,created_at,delivered_at,online_order_items(id,order_id,product_id,product_name,sku,quantity,unit_price,total)",
+            )
+            .eq("business_unit_id", unitId)
+            .eq("status", "DELIVERED")
+            .gte("delivered_at", `${from}T00:00:00-03:00`)
+            .lte("delivered_at", `${to}T23:59:59.999-03:00`)
+        : emptyAsyncResult,
+
+      selectedUnit.type === "TECHNICAL_ASSISTANCE"
+        ? supabase
+            .from("service_orders")
+            .select("id,total,business_unit_id,customer_id,created_at,updated_at,billed_at,service_order_statuses!inner(code)")
+            .in("service_order_statuses.code", ["FATURADO", "FECHADO"])
+            .eq("business_unit_id", unitId)
+        : emptyAsyncResult,
+
+      supabase
+        .from("inventory")
+        .select("product_id,quantity,products!inner(id,minimum_stock)")
+        .eq("business_unit_id", unitId),
+
+      supabase
+        .from("products")
+        .select("id,name,sku,is_accessory,minimum_stock,inventory(quantity)")
+        .eq("business_unit_id", unitId)
+        .is("deleted_at", null),
+
+      supabase
+        .from("inventory_movements")
+        .select("business_unit_id,product_id,type,quantity,reference_type,reference_id,created_at")
+        .eq("business_unit_id", unitId)
+        .in("type", ["RETURN"])
+        .in("reference_type", ["SALE", "ONLINE_ORDER"]),
+    ]);
+
+    if (salesResult.error || ordersResult.error || osResult.error || productsResult.error) {
+      readFailure = true;
+    } else {
+      rawSales = ((salesResult.data ?? []) as unknown as (ReportCounterSale & {
+        sale_items?: ReportCounterSaleItem[] | null;
+      })[]).map((sale) => {
+        const items = sale.sale_items ?? [];
+        items.forEach((it) => saleItems.push({ ...it, sale_id: it.sale_id || sale.id }));
+        return sale;
+      });
+
+      rawOrders = ((ordersResult.data ?? []) as unknown as (ReportOnlineOrder & {
+        online_order_items?: ReportOnlineOrderItem[] | null;
+      })[]).map((order) => {
+        const items = order.online_order_items ?? [];
+        items.forEach((it) => onlineOrderItems.push({ ...it, order_id: it.order_id || order.id }));
+        return order;
+      });
+
+      rawServiceOrders = ((osResult.data ?? []) as unknown as Array<{
+        id: string;
+        total: number | string;
+        business_unit_id: string;
+        customer_id?: string | null;
+        created_at: string;
+        updated_at?: string | null;
+        billed_at?: string | null;
+        service_order_statuses: { code: string };
+      }>).map((os) => ({
+        id: os.id,
+        total: os.total,
+        business_unit_id: os.business_unit_id,
+        customer_id: os.customer_id,
+        status_code: os.service_order_statuses.code,
+        billed_at: os.billed_at,
+        created_at: os.created_at,
+        updated_at: os.updated_at,
+      }));
+
+      const inventoryStockMap = new Map<string, number>();
+      for (const row of inventoryResult.data ?? []) {
+        inventoryStockMap.set(row.product_id, Number(row.quantity) || 0);
+        const min = Number((row.products as unknown as { minimum_stock: number })?.minimum_stock ?? 0);
+        if (Number(row.quantity) <= min) {
+          lowStockCount += 1;
+        }
+      }
+
+      catalogProducts = ((productsResult.data ?? []) as unknown as Array<{
+        id: string;
+        name: string;
+        sku: string | null;
+        is_accessory?: boolean | null;
+        minimum_stock?: number | null;
+      }>).map((product) => ({
+        id: product.id,
+        name: product.name,
+        sku: product.sku,
+        is_accessory: Boolean(product.is_accessory),
+        minimum_stock: product.minimum_stock ?? null,
+        current_stock: inventoryStockMap.get(product.id) ?? 0,
+      }));
+
+      returnMovements = (returnsResult.data ?? []) as unknown as ReportReturnMovement[];
+    }
+  } catch {
+    readFailure = true;
+  }
+
+  const unitSales = calculateUnitSales({
+    unit: selectedUnit,
+    sales: rawSales,
+    onlineOrders: rawOrders,
+    serviceOrders: rawServiceOrders,
+    from,
+    to,
+    readFailure,
+  });
+
   const counterAccessoriesReport = buildCounterAccessoriesReport({
     sales: rawSales,
     saleItems,
     products: catalogProducts,
     returnMovements,
-    authorizedUnitIds,
-    scopedUnitIds: reportScope.scopedUnitIds,
+    scopedUnitId: unitId,
     from,
     to,
   });
 
-  const topSellingProductsReport = buildTopSellingProductsReport({
+  const replenishmentRankingReport = buildReplenishmentRankingReport({
     sales: rawSales,
     saleItems,
     onlineOrders: rawOrders,
     onlineOrderItems,
     products: catalogProducts,
-    units: reportScope.authorizedUnits,
-    scopedUnitIds: reportScope.scopedUnitIds,
     returnMovements,
+    scopedUnitId: unitId,
     from,
     to,
   });
 
-  const scopeLabel =
-    reportScope.mode === "all"
-      ? "Consolidado (todas as unidades autorizadas)"
-      : (reportScope.selectedUnit?.name ?? current?.name ?? "Unidade atual");
+  const averageTicket =
+    unitSales.totalOperations > 0 ? unitSales.totalSales / unitSales.totalOperations : 0;
 
-  const csvScopeParam =
-    reportScope.scopeValue === "all" || reportScope.scopeValue === "current"
-      ? reportScope.scopeValue
-      : (reportScope.selectedUnit?.id ?? "current");
-  const params = new URLSearchParams({ scope: csvScopeParam, from, to });
+  const params = new URLSearchParams({ scope: selectedUnit.id, from, to });
 
   return (
     <>
       <PageHeader
         title="Relatórios"
-        description="Indicadores operacionais por unidade ou visão consolidada, com exportação auditada."
+        description={`Indicadores operacionais e ranking de reposição de ${selectedUnit.name}.`}
         action={
           <Link
             href={`/api/relatorios/vendas.csv?${params}`}
@@ -187,14 +252,12 @@ export default async function ReportsPage({
       <Card className="p-5">
         <form className="grid gap-4 sm:grid-cols-4 sm:items-end">
           <label className="text-sm font-medium">
-            Unidade / Visão
+            Ambiente ativo
             <select
               name="scope"
-              defaultValue={reportScope.scopeValue}
+              defaultValue={selectedUnit.id}
               className="mt-2 h-10 w-full rounded-lg border bg-white px-3"
             >
-              <option value="current">Unidade atual ({current?.name ?? "selecionada"})</option>
-              <option value="all">Consolidado (todas as unidades)</option>
               {reportScope.authorizedUnits.map((unit) => (
                 <option key={unit.id} value={unit.id}>
                   {unit.name}
@@ -214,13 +277,56 @@ export default async function ReportsPage({
         </form>
       </Card>
 
+      {readFailure && (
+        <Card className="border-red-200 bg-red-50 p-4 text-red-800">
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-5 w-5 text-red-600" />
+            Falha na leitura dos indicadores
+          </div>
+          <p className="mt-1 text-sm text-red-700">
+            Não foi possível carregar com precisão todos os registros deste período. Os valores abaixo não devem ser considerados zero confirmado.
+          </p>
+        </Card>
+      )}
+
+      {/* Indicadores: Vendas da unidade */}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric icon={<TrendingUp />} label="Faturamento" value={formatCurrency(revenue)} />
-        <Metric icon={<Receipt />} label="Operações faturadas" value={String(billedOperations.length)} />
-        <Metric icon={<Receipt />} label="Ticket médio" value={formatCurrency(ticket)} />
-        <Metric icon={<PackageMinus />} label="Produtos no mínimo ou abaixo" value={String(lowStock)} />
+        <Link href={`/vendas?from=${from}&to=${to}`} className="block transition hover:opacity-90">
+          <Metric
+            icon={<TrendingUp />}
+            label="Vendas da unidade"
+            value={readFailure ? "Falha na leitura" : formatCurrency(unitSales.totalSales)}
+          />
+        </Link>
+        <Link
+          href={
+            selectedUnit.type === "TECHNICAL_ASSISTANCE"
+              ? `/ordens-de-servico?status=FATURADO&from=${from}&to=${to}`
+              : `/vendas?from=${from}&to=${to}`
+          }
+          className="block transition hover:opacity-90"
+        >
+          <Metric
+            icon={<Receipt />}
+            label="Operações concluídas"
+            value={readFailure ? "—" : String(unitSales.totalOperations)}
+          />
+        </Link>
+        <Card className="p-5">
+          <span className="text-primary"><Receipt /></span>
+          <p className="mt-3 text-sm text-muted">Ticket médio</p>
+          <p className="mt-1 text-2xl font-bold">{readFailure ? "—" : formatCurrency(averageTicket)}</p>
+        </Card>
+        <Link href="/estoque" className="block transition hover:opacity-90">
+          <Metric
+            icon={<PackageMinus />}
+            label="Produtos no mínimo ou abaixo"
+            value={String(lowStockCount)}
+          />
+        </Link>
       </section>
 
+      {/* Relatório 1: Acessórios vendidos no balcão */}
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b px-5 py-4">
           <div className="flex items-center gap-3">
@@ -230,8 +336,7 @@ export default async function ReportsPage({
             <div>
               <h2 className="font-semibold">Acessórios vendidos no balcão</h2>
               <p className="text-xs text-muted">
-                Vendas presenciais concluídas no PDV ({scopeLabel}) de {from} a {to}. Exclui delivery e materiais
-                consumidos em O.S.
+                Vendas presenciais no PDV de {selectedUnit.name} ({from} a {to}). Exclui delivery e materiais de O.S.
               </p>
             </div>
           </div>
@@ -286,6 +391,7 @@ export default async function ReportsPage({
         )}
       </Card>
 
+      {/* Relatório 2: Ranking para reposição */}
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b px-5 py-4">
           <div className="flex items-center gap-3">
@@ -293,29 +399,24 @@ export default async function ReportsPage({
               <Award className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="font-semibold">Produtos mais vendidos</h2>
+              <h2 className="font-semibold">Ranking de produtos para reposição</h2>
               <p className="text-xs text-muted">
-                Ranking por quantidade líquida comercializada ({scopeLabel}) de {from} a {to}, com abertura por loja e
-                total consolidado. Exclui serviços, orçamentos em aberto e movimentações avulsas de estoque.
+                Ambiente ativo: {selectedUnit.name} ({from} a {to}). Exibe quantidade líquida vendida, saldo atual e estoque mínimo.
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
             <div>
-              <span className="text-muted">Assistência Técnica: </span>
-              <strong>{topSellingProductsReport.technicalAssistanceQuantity} un.</strong>
+              <span className="text-muted">Total comercializado: </span>
+              <strong>{replenishmentRankingReport.totalQuantity} un.</strong>
             </div>
             <div>
-              <span className="text-muted">Loja e Delivery: </span>
-              <strong>{topSellingProductsReport.storeDeliveryQuantity} un.</strong>
-            </div>
-            <div>
-              <span className="text-muted">Total consolidado: </span>
-              <strong>{topSellingProductsReport.totalQuantity} un.</strong>
+              <span className="text-muted">Receita líquida: </span>
+              <strong>{formatCurrency(replenishmentRankingReport.totalAmount)}</strong>
             </div>
           </div>
         </div>
-        {topSellingProductsReport.rows.length ? (
+        {replenishmentRankingReport.rows.length ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b bg-slate-50 text-xs font-semibold uppercase text-slate-600">
@@ -323,23 +424,32 @@ export default async function ReportsPage({
                   <th className="px-5 py-3">Posição</th>
                   <th className="px-5 py-3">Produto</th>
                   <th className="px-5 py-3">SKU</th>
-                  <th className="px-5 py-3 text-right">Assistência Técnica</th>
-                  <th className="px-5 py-3 text-right">Loja e Delivery</th>
-                  <th className="px-5 py-3 text-right">Total consolidado</th>
+                  <th className="px-5 py-3 text-right">Qtd. vendida</th>
+                  <th className="px-5 py-3 text-right">Saldo atual</th>
+                  <th className="px-5 py-3 text-right">Estoque mínimo</th>
                   <th className="px-5 py-3 text-right">Valor líquido</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {topSellingProductsReport.rows.map((row) => (
+                {replenishmentRankingReport.rows.map((row) => (
                   <tr key={row.productId} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5">
                       <Badge tone={row.rank <= 3 ? "success" : "neutral"}>#{row.rank}</Badge>
                     </td>
-                    <td className="px-5 py-3.5 font-medium">{row.productName}</td>
+                    <td className="px-5 py-3.5 font-medium">
+                      {row.productName}
+                      {row.isAccessory && (
+                        <span className="ml-2 inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+                          Acessório
+                        </span>
+                      )}
+                    </td>
                     <td className="px-5 py-3.5 text-muted">{row.sku}</td>
-                    <td className="px-5 py-3.5 text-right">{row.technicalAssistanceQuantity} un.</td>
-                    <td className="px-5 py-3.5 text-right">{row.storeDeliveryQuantity} un.</td>
-                    <td className="px-5 py-3.5 text-right font-semibold">{row.totalQuantity} un.</td>
+                    <td className="px-5 py-3.5 text-right font-semibold">{row.netQuantity} un.</td>
+                    <td className="px-5 py-3.5 text-right">{row.currentStock} un.</td>
+                    <td className="px-5 py-3.5 text-right text-muted">
+                      {row.minimumStock !== null ? `${row.minimumStock} un.` : "—"}
+                    </td>
                     <td className="px-5 py-3.5 text-right font-semibold">{formatCurrency(row.totalAmount)}</td>
                   </tr>
                 ))}
@@ -347,12 +457,11 @@ export default async function ReportsPage({
               <tfoot className="border-t bg-slate-50 font-semibold">
                 <tr>
                   <td className="px-5 py-3" colSpan={3}>
-                    Total de produtos comercializados
+                    Total do ambiente ativo
                   </td>
-                  <td className="px-5 py-3 text-right">{topSellingProductsReport.technicalAssistanceQuantity} un.</td>
-                  <td className="px-5 py-3 text-right">{topSellingProductsReport.storeDeliveryQuantity} un.</td>
-                  <td className="px-5 py-3 text-right">{topSellingProductsReport.totalQuantity} un.</td>
-                  <td className="px-5 py-3 text-right">{formatCurrency(topSellingProductsReport.totalAmount)}</td>
+                  <td className="px-5 py-3 text-right">{replenishmentRankingReport.totalQuantity} un.</td>
+                  <td className="px-5 py-3 text-right" colSpan={2}>—</td>
+                  <td className="px-5 py-3 text-right">{formatCurrency(replenishmentRankingReport.totalAmount)}</td>
                 </tr>
               </tfoot>
             </table>
@@ -360,7 +469,7 @@ export default async function ReportsPage({
         ) : (
           <EmptyState
             title="Nenhum produto comercializado no período"
-            description="Não foram encontradas vendas concluídas para os filtros de unidade e período selecionados."
+            description="Não foram encontradas vendas concluídas para este ambiente e período."
           />
         )}
       </Card>

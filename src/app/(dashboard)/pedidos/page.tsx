@@ -64,7 +64,11 @@ const historySchema = z
 export const metadata = { title: "Pedidos" };
 const pageSize = 20;
 
-export default async function OrdersPage({ searchParams }: PageProps<"/pedidos">) {
+type PageProps = {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+};
+
+export default async function OrdersPage({ searchParams }: PageProps) {
   const raw = await searchParams;
   const parsed = historySchema.safeParse({
     visualizacao: first(raw.visualizacao) ?? "funil",
@@ -141,18 +145,15 @@ export default async function OrdersPage({ searchParams }: PageProps<"/pedidos">
 
 async function KanbanView({ unitId }: { unitId: string }) {
   const supabase = await createClient();
-  const [{ data: orders }, { data: sessions }] = await Promise.all([
-    supabase
-      .from("online_orders")
-      .select(
-        "id,number,public_code,customer_name,customer_phone,fulfillment,status,total,payment_method,notes,created_at,online_order_items(id,product_name,quantity,online_order_item_options(id,group_name,option_name,price_delta))",
-      )
-      .eq("business_unit_id", unitId)
-      .neq("status", "CANCELLED")
-      .order("created_at", { ascending: false })
-      .limit(100),
-    supabase.from("cash_sessions").select("id").eq("business_unit_id", unitId).eq("status", "OPEN").limit(1),
-  ]);
+  const { data: orders } = await supabase
+    .from("online_orders")
+    .select(
+      "id,number,public_code,customer_name,customer_phone,fulfillment,status,total,payment_method,notes,created_at,online_order_items(id,product_name,quantity,online_order_item_options(id,group_name,option_name,price_delta))",
+    )
+    .eq("business_unit_id", unitId)
+    .neq("status", "CANCELLED")
+    .order("created_at", { ascending: false })
+    .limit(100);
   const rows = (orders ?? []) as KanbanOrder[];
   return (
     <div
@@ -199,7 +200,7 @@ async function KanbanView({ unitId }: { unitId: string }) {
                     ))}
                   </ul>
                   {order.notes && <p className="mt-2 rounded bg-amber-50 p-2 text-xs">{order.notes}</p>}
-                  <OrderStatusForm orderId={order.id} status={order.status} cashSessionId={sessions?.[0]?.id ?? null} />
+                  <OrderStatusForm orderId={order.id} status={order.status} />
                 </Card>
               ))}
           </div>

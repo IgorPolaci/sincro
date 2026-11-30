@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getBusinessUnitContext } from "@/lib/business-units";
 import { can } from "@/lib/permissions";
 import {
   productAccessoryClassificationSchema,
@@ -14,7 +15,10 @@ import type { MutationResult } from "@/features/customers/actions";
 export async function createProduct(input: ProductFormValues): Promise<MutationResult> {
   const parsed = productSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
-  if (!(await can({}, "product.create"))) return { error: "Você não possui permissão para cadastrar produtos." };
+  const { current } = await getBusinessUnitContext();
+  if (!current) return { error: "Selecione uma unidade operacional." };
+  if (!(await can({ businessUnitId: current.id }, "product.create")))
+    return { error: "Você não possui permissão para cadastrar produtos." };
   const supabase = await createClient();
   const [{ data: org }, { data: actor }] = await Promise.all([
     supabase.rpc("current_organization_id"),
@@ -24,12 +28,16 @@ export async function createProduct(input: ProductFormValues): Promise<MutationR
     ...parsed.data,
     is_accessory: parsed.data.is_accessory ?? false,
     organization_id: org,
+    business_unit_id: current.id,
     created_by: actor,
     updated_by: actor,
   });
   if (error)
     return {
-      error: error.code === "23505" ? "SKU ou código de barras já cadastrado." : "Não foi possível cadastrar o produto.",
+      error:
+        error.code === "23505"
+          ? "SKU ou código de barras já cadastrado nesta unidade."
+          : "Não foi possível cadastrar o produto.",
     };
   revalidatePath("/produtos");
   revalidatePath("/relatorios");
@@ -39,7 +47,10 @@ export async function createProduct(input: ProductFormValues): Promise<MutationR
 export async function updateProductAccessoryClassification(input: unknown): Promise<MutationResult> {
   const parsed = productAccessoryClassificationSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados de classificação inválidos." };
-  if (!(await can({}, "product.update"))) return { error: "Você não possui permissão para atualizar produtos." };
+  const { current } = await getBusinessUnitContext();
+  if (!current) return { error: "Selecione uma unidade operacional." };
+  if (!(await can({ businessUnitId: current.id }, "product.update")))
+    return { error: "Você não possui permissão para atualizar produtos." };
   const supabase = await createClient();
   const [{ data: org }, { data: actor }] = await Promise.all([
     supabase.rpc("current_organization_id"),
@@ -54,6 +65,7 @@ export async function updateProductAccessoryClassification(input: unknown): Prom
     })
     .eq("id", parsed.data.productId)
     .eq("organization_id", org)
+    .eq("business_unit_id", current.id)
     .select("id")
     .maybeSingle();
   if (error || !data) return { error: "Não foi possível atualizar a classificação do produto." };

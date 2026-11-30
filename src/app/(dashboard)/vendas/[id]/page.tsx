@@ -5,7 +5,6 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CancelSaleForm } from "@/features/sales/cancel-sale-form";
-import { PosCashControl } from "@/features/sales/pos-cash-control";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 type Sale = {
@@ -52,21 +51,16 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
     .maybeSingle();
   if (!data) notFound();
   const sale = data as Sale;
-  const [{ data: items }, { data: payments }, { data: customer }, { data: sessions }, { data: registers }] =
-    await Promise.all([
-      supabase.from("sale_items").select("id,product_name,sku,quantity,unit_price,total").eq("sale_id", id).order("product_name"),
-      supabase.from("payments").select("id,method,amount,status,reference").eq("sale_id", id),
-      sale.customer_id
-        ? supabase.from("customers").select("name").eq("id", sale.customer_id).maybeSingle()
-        : Promise.resolve({ data: null }),
-      supabase.from("cash_sessions").select("id").eq("business_unit_id", unitId).eq("status", "OPEN").limit(1),
-      supabase.from("cash_registers").select("id,name").eq("business_unit_id", unitId).eq("active", true).order("name").limit(1),
-    ]);
+  const [{ data: items }, { data: payments }, { data: customer }] = await Promise.all([
+    supabase.from("sale_items").select("id,product_name,sku,quantity,unit_price,total").eq("sale_id", id).order("product_name"),
+    supabase.from("payments").select("id,method,amount,status,reference").eq("sale_id", id),
+    sale.customer_id
+      ? supabase.from("customers").select("name").eq("id", sale.customer_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
   const paymentRows = (payments ?? []) as Payment[];
   const customerLabel = customer?.name ?? "Sem cliente vinculado";
-  const cashSessionId = sessions?.[0]?.id ?? null;
-  const register = registers?.[0] ?? null;
-  const hasCashPayment = paymentRows.some((payment) => payment.method === "CASH" && payment.status === "PAID");
+
   return (
     <>
       <PageHeader
@@ -78,14 +72,6 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
           </Badge>
         }
       />
-      {sale.status === "COMPLETED" && hasCashPayment && !cashSessionId && (
-        <PosCashControl
-          cashSessionId={cashSessionId}
-          registerId={register?.id ?? null}
-          registerName={register?.name}
-          compact
-        />
-      )}
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
         <div className="space-y-5">
           <Card>
@@ -123,12 +109,8 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
         </div>
         <aside className="space-y-5">
           <Card className="p-5">
-            <h2 className="font-semibold">Cliente</h2>
-            <p className="mt-2 text-sm text-muted">{customerLabel}</p>
-          </Card>
-          <Card className="p-5">
             <h2 className="font-semibold">Totais</h2>
-            <dl className="mt-4 space-y-2 text-sm">
+            <dl className="mt-3 space-y-2 text-sm">
               <div className="flex justify-between">
                 <dt className="text-muted">Subtotal</dt>
                 <dd>{formatCurrency(sale.subtotal)}</dd>
@@ -160,7 +142,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
           {sale.status === "COMPLETED" && (
             <Card className="p-5">
               <h2 className="mb-4 font-semibold">Cancelamento</h2>
-              <CancelSaleForm saleId={sale.id} cashSessionId={cashSessionId} hasCashPayment={hasCashPayment} />
+              <CancelSaleForm saleId={sale.id} />
             </Card>
           )}
         </aside>

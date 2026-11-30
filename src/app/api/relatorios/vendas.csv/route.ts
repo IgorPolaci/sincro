@@ -5,7 +5,7 @@ import { getBusinessUnitContext } from "@/lib/business-units";
 
 const schema = z
   .object({
-    scope: z.union([z.enum(["current", "all"]), z.uuid()]),
+    scope: z.union([z.literal("current"), z.uuid()]).optional().default("current"),
     from: z.iso.date(),
     to: z.iso.date(),
   })

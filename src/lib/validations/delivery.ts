@@ -25,6 +25,8 @@ export const publicOrderSchema = z
     cashChangeFor: z.number().nonnegative().nullable(),
     couponCode: z.string().trim().max(50).optional(),
     notes: z.string().trim().max(500).optional(),
+    checkoutToken: z.string().trim().optional(),
+    expectedTotal: z.number().optional(),
     items: z
       .array(
         z.object({
@@ -40,6 +42,22 @@ export const publicOrderSchema = z
     if (value.fulfillment === "DELIVERY" && (!value.deliveryZoneId || !value.address?.street || !value.address.number))
       context.addIssue({ code: "custom", message: "Informe a área e o endereço de entrega." });
   });
+
+export const quoteOrderSchema = z.object({
+  slug: z.string().trim().min(3).max(100),
+  fulfillment: z.enum(["DELIVERY", "PICKUP", "LOCAL"]),
+  deliveryZoneId: z.union([z.uuid(), z.literal(""), z.null()]).optional().transform((v) => v || null),
+  couponCode: z.string().trim().max(50).optional().transform((v) => v || null),
+  items: z
+    .array(
+      z.object({
+        product_id: z.uuid(),
+        quantity: z.number().positive().max(999),
+        option_ids: z.array(z.uuid()).max(50).default([]),
+      }),
+    )
+    .default([]),
+});
 
 export const transitionOrderSchema = z.object({
   orderId: z.uuid(),

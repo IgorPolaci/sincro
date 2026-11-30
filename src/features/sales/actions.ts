@@ -24,7 +24,7 @@ export async function completeSale(input: unknown): Promise<SaleActionResult> {
     p_payments: parsed.data.payments,
     p_discount: parsed.data.discount,
     p_notes: parsed.data.notes || undefined,
-    p_cash_session_id: parsed.data.cashSessionId ?? undefined,
+    p_cash_session_id: undefined,
   });
   if (error) return { error: mapSaleError(error.message) };
   revalidatePath("/vendas");
@@ -43,7 +43,7 @@ export async function cancelSale(_: CancelSaleState, formData: FormData): Promis
   const { error } = await supabase.rpc("cancel_sale", {
     p_sale_id: parsed.data.saleId,
     p_reason: parsed.data.reason,
-    p_cash_session_id: parsed.data.cashSessionId ?? undefined,
+    p_cash_session_id: undefined,
   });
   if (error) return { error: mapSaleError(error.message) };
   revalidatePath(`/vendas/${parsed.data.saleId}`);
@@ -57,7 +57,6 @@ export async function cancelSale(_: CancelSaleState, formData: FormData): Promis
 
 function mapSaleError(message: string) {
   if (message.includes("Estoque insuficiente")) return message;
-  if (message.includes("caixa") || message.includes("Caixa") || message.includes("Sessão")) return message;
   if (message.includes("Cliente não encontrado")) return "Cliente selecionado não foi encontrado.";
   if (message.includes("Pagamentos não conferem")) return "A soma dos pagamentos deve ser igual ao total da venda.";
   if (message.includes("Somente vendas")) return "Esta venda não pode mais ser cancelada.";

@@ -33,6 +33,9 @@ export default async function DashboardPage() {
     activeOrders,
     deliveryToday,
     deliveryMonth,
+    salesToday,
+    salesMonth,
+    osBilledMonth,
   ] = await Promise.all([
     supabase.rpc("current_profile_id"),
     supabase
@@ -67,6 +70,24 @@ export default async function DashboardPage() {
       .eq("business_unit_id", unitId)
       .eq("status", "DELIVERED")
       .gte("delivered_at", month),
+    supabase
+      .from("sales")
+      .select("total")
+      .eq("business_unit_id", unitId)
+      .eq("status", "COMPLETED")
+      .gte("created_at", today),
+    supabase
+      .from("sales")
+      .select("total")
+      .eq("business_unit_id", unitId)
+      .eq("status", "COMPLETED")
+      .gte("created_at", month),
+    supabase
+      .from("service_orders")
+      .select("total,service_order_statuses!inner(code)")
+      .eq("business_unit_id", unitId)
+      .in("service_order_statuses.code", ["FATURADO", "FECHADO"])
+      .gte("created_at", month),
   ]);
   const { data: profile } = profileIdResult.data
     ? await supabase.from("profiles").select("name").eq("id", profileIdResult.data).maybeSingle()
@@ -74,6 +95,9 @@ export default async function DashboardPage() {
   const sum = (rows: { total: number | string }[] | null) =>
     (rows ?? []).reduce((total, row) => total + Number(row.total), 0);
   const openCount = pendingServiceOrders.count ?? 0;
+  const storeTodayTotal = sum(deliveryToday.data) + sum(salesToday.data);
+  const storeMonthTotal = sum(deliveryMonth.data) + sum(salesMonth.data);
+
   const metrics = deliveryMode
     ? [
         {
@@ -81,33 +105,44 @@ export default async function DashboardPage() {
           value: String(activeOrders.count ?? 0),
           icon: ShoppingBag,
           accent: "bg-amber-400/10 text-amber-400",
+          href: "/pedidos",
         },
         {
           label: "Vendas hoje",
-          value: formatCurrency(sum(deliveryToday.data)),
+          value: formatCurrency(storeTodayTotal),
           icon: Clock3,
           accent: "bg-red-500/10 text-red-400",
+          href: `/relatorios?from=${today}&to=${today}`,
         },
         {
           label: "Vendas no mês",
-          value: formatCurrency(sum(deliveryMonth.data)),
+          value: formatCurrency(storeMonthTotal),
           icon: Store,
           accent: "bg-blue-500/10 text-blue-400",
+          href: `/relatorios?from=${month}&to=${today}`,
         },
       ]
     : [
-        { label: "O.S. em aberto", value: String(openCount), icon: Wrench, accent: "bg-amber-400/10 text-amber-400" },
+        {
+          label: "O.S. em aberto",
+          value: String(openCount),
+          icon: Wrench,
+          accent: "bg-amber-400/10 text-amber-400",
+          href: "/ordens-de-servico",
+        },
         {
           label: "Aguardando retirada",
           value: String(readyServiceOrders.count ?? 0),
           icon: Clock3,
           accent: "bg-red-500/10 text-red-400",
+          href: "/ordens-de-servico?status=AGUARDANDO_RETIRADA",
         },
         {
-          label: "Total de O.S. abertas",
-          value: String(openCount),
-          icon: Wrench,
+          label: "Faturado no mês",
+          value: formatCurrency(sum(osBilledMonth.data)),
+          icon: Store,
           accent: "bg-blue-500/10 text-blue-400",
+          href: `/relatorios?from=${month}&to=${today}`,
         },
       ];
   const shortcuts = deliveryMode
@@ -164,17 +199,18 @@ export default async function DashboardPage() {
         </Link>
       </header>
       <section className="grid gap-4 lg:grid-cols-3">
-        {metrics.map(({ label, value, icon: Icon, accent }) => (
-          <article
+        {metrics.map(({ label, value, icon: Icon, accent, href }) => (
+          <Link
             key={label}
-            className="rounded-2xl border border-[#252c3b] bg-[#0d111c]/95 p-5 shadow-xl shadow-black/10"
+            href={href}
+            className="group block rounded-2xl border border-[#252c3b] bg-[#0d111c]/95 p-5 shadow-xl shadow-black/10 transition hover:-translate-y-0.5 hover:border-[#ff3b30]/50"
           >
             <div className={`mb-3 inline-flex rounded-lg p-2 ${accent}`}>
               <Icon className="h-4 w-4" />
             </div>
             <p className="text-4xl font-black tracking-tight">{value}</p>
-            <p className="mt-1 text-sm text-slate-500">{label}</p>
-          </article>
+            <p className="mt-1 text-sm text-slate-500 group-hover:text-slate-300">{label} →</p>
+          </Link>
         ))}
       </section>
       <section className="mt-8">
