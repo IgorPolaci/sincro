@@ -4046,6 +4046,10 @@ export type Database = {
         Args: { p_label: string; p_service_order_id: string }
         Returns: string
       }
+      add_service_order_note: {
+        Args: { p_note: string; p_service_order_id: string }
+        Returns: string
+      }
       add_service_order_part: {
         Args: {
           p_discount?: number

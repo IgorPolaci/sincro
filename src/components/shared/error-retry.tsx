@@ -12,7 +12,7 @@ type ErrorRetryProps = {
 
 export function ErrorRetry({ error, retry, compact = false }: ErrorRetryProps) {
   useEffect(() => {
-    console.error("Sincro page error", error);
+    console.error("MH Informática e Celulares page error", error);
   }, [error]);
 
   return (

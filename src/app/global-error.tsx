@@ -10,7 +10,7 @@ export default function GlobalError({
   retry: () => void;
 }) {
   useEffect(() => {
-    console.error("Sincro global error", error);
+    console.error("MH Informática e Celulares global error", error);
   }, [error]);
 
   return (
@@ -18,7 +18,7 @@ export default function GlobalError({
       <body>
         <main className="grid min-h-screen place-items-center p-6">
           <section className="max-w-md text-center">
-            <h1 className="text-2xl font-bold">O Sincro encontrou um problema</h1>
+            <h1 className="text-2xl font-bold">MH Informática e Celulares encontrou um problema</h1>
             <p className="mt-2 text-sm">Nenhuma operação foi confirmada automaticamente.</p>
             <button
               className="mt-5 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white"

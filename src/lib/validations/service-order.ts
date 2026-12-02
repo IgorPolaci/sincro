@@ -36,6 +36,10 @@ export const serviceOrderItemRemovalSchema=z.object({
 
 export const checklistItemSchema=z.object({serviceOrderId:z.uuid(),label:z.string().trim().min(2).max(200)});
 export const checklistUpdateSchema=z.object({itemId:z.uuid(),serviceOrderId:z.uuid(),checked:z.preprocess(value=>value==='on'||value===true,z.boolean()),notes:optionalText(500)});
+export const serviceOrderNoteSchema=z.object({
+  serviceOrderId:z.uuid(),
+  note:z.string().trim().min(2,'Informe uma anotação com ao menos 2 caracteres.').max(2000,'A anotação deve ter no máximo 2000 caracteres.'),
+});
 export const serviceOrderPhotoRegistrationSchema=z.object({
   serviceOrderId:z.uuid(),storagePath:z.string().trim().min(10).max(1000),caption:optionalText(300),
 });

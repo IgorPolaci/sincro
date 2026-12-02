@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BarChart3,
   ChevronDown,
@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { logout } from "@/features/auth/actions";
+import { BRAND_NAME } from "@/lib/brand";
 import type { BusinessUnit } from "@/lib/business-units";
 import { cn } from "@/lib/utils";
 
@@ -110,27 +111,77 @@ export function AppHeader({
 }) {
   const path = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const groups = currentUnit?.type === "STORE_DELIVERY" ? deliveryGroups : assistanceGroups;
+
+  useEffect(() => {
+    function handlePointerDown(event: PointerEvent) {
+      if (!headerRef.current?.contains(event.target as Node)) {
+        setOpenMenu(null);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpenMenu(null);
+        setMobileOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
+  const closeMenu = () => setOpenMenu(null);
+  const toggleMenu = (key: string) => setOpenMenu((current) => (current === key ? null : key));
+  const profileMenuOpen = openMenu === "__profile__";
+
   return (
-    <header className="app-topbar print:hidden">
+    <header ref={headerRef} className="app-topbar print:hidden">
       <div className="flex h-[54px] items-center gap-2 px-4 lg:px-5">
-        <Link href="/dashboard" className="mr-2 flex shrink-0 items-center gap-2 font-black tracking-tight text-white">
+        <Link
+          href="/dashboard"
+          onClick={closeMenu}
+          className="mr-2 flex shrink-0 items-center gap-2 font-black tracking-tight text-white"
+        >
           <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-[#ff3b30] text-[#ff3b30]">
             <MessageCircleMore className="h-4 w-4" />
           </span>
-          <span className="hidden sm:inline">SINCRO</span>
+          <span className="hidden text-sm font-bold tracking-tight whitespace-nowrap sm:inline">{BRAND_NAME}</span>
         </Link>
         <nav className="hidden h-full items-center gap-1 lg:flex" aria-label="Navegação principal">
-          <TopLink href="/dashboard" label="Início" icon={Home} active={path === "/dashboard"} />
+          <TopLink href="/dashboard" label="Início" icon={Home} active={path === "/dashboard"} onSelect={closeMenu} />
           {groups.map((group) => (
-            <NavDropdown key={group.label} group={group} path={path} />
+            <NavDropdown
+              key={group.label}
+              group={group}
+              path={path}
+              open={openMenu === group.label}
+              onToggle={() => toggleMenu(group.label)}
+              onClose={closeMenu}
+            />
           ))}
         </nav>
         <div className="ml-auto hidden h-full items-center gap-2 lg:flex">
-          <TopLink href="/configuracoes" label="Config." icon={Settings} active={path.startsWith("/configuracoes")} />
+          <TopLink
+            href="/configuracoes"
+            label="Config."
+            icon={Settings}
+            active={path.startsWith("/configuracoes")}
+            onSelect={closeMenu}
+          />
           <span className="mx-1 h-6 w-px bg-white/10" />
-          <details className="group relative h-full">
-            <summary className="flex h-full cursor-pointer list-none items-center gap-2 rounded-lg px-2 text-left hover:bg-white/5">
+          <div className="relative h-full">
+            <button
+              type="button"
+              aria-expanded={profileMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => toggleMenu("__profile__")}
+              className="flex h-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left hover:bg-white/5"
+            >
               <span className="relative grid h-8 w-8 place-items-center rounded-full bg-[#ff3b30] text-sm font-bold text-white">
                 {name.slice(0, 1).toUpperCase()}
                 <span className="absolute right-0 bottom-0 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-[#090d17]" />
@@ -141,27 +192,29 @@ export function AppHeader({
                   {currentUnit?.name ?? organization}
                 </span>
               </span>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-500 transition group-open:rotate-180" />
-            </summary>
-            <div className="app-dropdown right-0 w-64">
-              <div className="border-b border-white/8 p-3">
-                <p className="truncate text-sm font-semibold text-white">{organization}</p>
-                <p className="mt-1 truncate text-xs text-slate-500">
-                  {currentUnit?.type === "STORE_DELIVERY" ? "Loja e Delivery" : "Assistência Técnica"}
-                </p>
+              <ChevronDown className={cn("h-3.5 w-3.5 text-slate-500 transition", profileMenuOpen && "rotate-180")} />
+            </button>
+            {profileMenuOpen && (
+              <div className="app-dropdown right-0 w-64" role="menu">
+                <div className="border-b border-white/8 p-3">
+                  <p className="truncate text-sm font-semibold text-white">{organization}</p>
+                  <p className="mt-1 truncate text-xs text-slate-500">
+                    {currentUnit?.type === "STORE_DELIVERY" ? "Loja e Delivery" : "Assistência Técnica"}
+                  </p>
+                </div>
+                <Link href="/selecionar-negocio" onClick={closeMenu} className="app-dropdown-item" role="menuitem">
+                  <Repeat2 />
+                  Trocar negócio
+                </Link>
+                <form action={logout}>
+                  <button onClick={closeMenu} className="app-dropdown-item w-full text-red-300" role="menuitem">
+                    <LogOut />
+                    Sair
+                  </button>
+                </form>
               </div>
-              <Link href="/selecionar-negocio" className="app-dropdown-item">
-                <Repeat2 />
-                Trocar negócio
-              </Link>
-              <form action={logout}>
-                <button className="app-dropdown-item w-full text-red-300">
-                  <LogOut />
-                  Sair
-                </button>
-              </form>
-            </div>
-          </details>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -214,46 +267,68 @@ function TopLink({
   label,
   icon: Icon,
   active,
+  onSelect,
 }: {
   href: string;
   label: string;
   icon: typeof Home;
   active: boolean;
+  onSelect: () => void;
 }) {
   return (
-    <Link href={href} className={cn("app-toplink", active && "app-toplink-active")}>
+    <Link href={href} onClick={onSelect} className={cn("app-toplink", active && "app-toplink-active")}>
       <Icon />
       {label}
     </Link>
   );
 }
-function NavDropdown({ group, path }: { group: NavGroup; path: string }) {
+function NavDropdown({
+  group,
+  path,
+  open,
+  onToggle,
+  onClose,
+}: {
+  group: NavGroup;
+  path: string;
+  open: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+}) {
   const active = group.items.some((item) => path === item.href || path.startsWith(`${item.href}/`));
   const Icon = group.icon;
   return (
-    <details className="group relative h-full">
-      <summary className={cn("app-toplink h-full cursor-pointer list-none", active && "app-toplink-active")}>
+    <div className="relative h-full">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={onToggle}
+        className={cn("app-toplink h-full cursor-pointer", active && "app-toplink-active")}
+      >
         <Icon />
         {group.label}
-        <ChevronDown className="h-3 w-3 transition group-open:rotate-180" />
-      </summary>
-      <div className="app-dropdown left-0 w-72">
-        {group.items.map((item) => {
-          const ItemIcon = item.icon;
-          return (
-            <Link key={item.href} href={item.href} className="app-dropdown-item">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/5 text-slate-400">
-                <ItemIcon />
-              </span>
-              <span>
-                <span className="block text-sm font-semibold text-slate-200">{item.label}</span>
-                {item.description && <span className="block text-[11px] text-slate-500">{item.description}</span>}
-              </span>
-            </Link>
-          );
-        })}
-      </div>
-    </details>
+        <ChevronDown className={cn("h-3 w-3 transition", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="app-dropdown left-0 w-72" role="menu">
+          {group.items.map((item) => {
+            const ItemIcon = item.icon;
+            return (
+              <Link key={item.href} href={item.href} onClick={onClose} className="app-dropdown-item" role="menuitem">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/5 text-slate-400">
+                  <ItemIcon />
+                </span>
+                <span>
+                  <span className="block text-sm font-semibold text-slate-200">{item.label}</span>
+                  {item.description && <span className="block text-[11px] text-slate-500">{item.description}</span>}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 function MobileLink({

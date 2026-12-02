@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { can } from "@/lib/permissions";
-import { checklistItemSchema, checklistUpdateSchema, serviceOrderBillingSchema, serviceOrderDocumentSchema, serviceOrderItemRemovalSchema, serviceOrderPartSchema, serviceOrderPhotoRegistrationSchema, serviceOrderRefundSchema, serviceOrderSchema, serviceOrderServiceSchema, serviceOrderStatusSchema } from "@/lib/validations/service-order";
+import { checklistItemSchema, checklistUpdateSchema, serviceOrderBillingSchema, serviceOrderDocumentSchema, serviceOrderItemRemovalSchema, serviceOrderNoteSchema, serviceOrderPartSchema, serviceOrderPhotoRegistrationSchema, serviceOrderRefundSchema, serviceOrderSchema, serviceOrderServiceSchema, serviceOrderStatusSchema } from "@/lib/validations/service-order";
 
 export type ServiceOrderActionState = { error?: string };
 export type ServiceOrderBillingResult = { error?: string; success?: string };
@@ -160,4 +160,36 @@ export async function generateServiceOrderDocument(_: ServiceOrderActionState, f
   if (error) return { error: 'Não foi possível gerar o documento.' };
   const query = new URLSearchParams({ type: parsed.data.type, format: parsed.data.paperFormat });
   redirect(`/ordens-de-servico/${parsed.data.serviceOrderId}/imprimir?${query}`);
+}
+
+export async function addServiceOrderNote(input: unknown): Promise<ServiceOrderBillingResult> {
+  const parsed = serviceOrderNoteSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Revise a anotação." };
+  const { current } = await getBusinessUnitContext();
+  if (!current || current.type !== "TECHNICAL_ASSISTANCE") {
+    return { error: "Selecione o segmento Assistência Técnica." };
+  }
+  if (!(await can({ businessUnitId: current.id }, "service_order.update"))) {
+    return { error: "Você não possui permissão para registrar anotações nesta O.S." };
+  }
+  const supabase = await createClient();
+  const { data: order } = await supabase
+    .from("service_orders")
+    .select("id")
+    .eq("id", parsed.data.serviceOrderId)
+    .eq("business_unit_id", current.id)
+    .maybeSingle();
+  if (!order) return { error: "Ordem de serviço não encontrada." };
+  const { error } = await supabase.rpc("add_service_order_note", {
+    p_service_order_id: parsed.data.serviceOrderId,
+    p_note: parsed.data.note,
+  });
+  if (error) {
+    if (error.message.includes("Acesso negado")) {
+      return { error: "Você não possui permissão para registrar anotações nesta O.S." };
+    }
+    return { error: "Não foi possível salvar a anotação interna." };
+  }
+  revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`);
+  return { success: "Anotação interna adicionada." };
 }

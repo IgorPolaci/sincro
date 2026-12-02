@@ -12,6 +12,7 @@ import {
   AddChecklistItemForm,
   AddPartForm,
   AddServiceForm,
+  AddServiceOrderNoteForm,
   ChecklistItemForm,
   PhotoUploadForm,
   RemoveOrderItemForm,
@@ -367,7 +368,7 @@ export default async function ServiceOrderDetailPage({
               {notes?.length ? (
                 notes.map((note) => (
                   <div key={note.id} className="px-5 py-4 text-sm">
-                    <p>{note.note}</p>
+                    <p className="whitespace-pre-wrap">{note.note}</p>
                     <p className="text-muted mt-1 text-xs">
                       {(note.profiles as unknown as { name: string } | null)?.name ?? "Sistema"} ·{" "}
                       {formatDate(note.created_at)}
@@ -378,6 +379,11 @@ export default async function ServiceOrderDetailPage({
                 <p className="text-muted px-5 py-8 text-center text-sm">Nenhuma anotação interna.</p>
               )}
             </div>
+            {canUpdate && (
+              <div className="border-t p-5">
+                <AddServiceOrderNoteForm serviceOrderId={id} />
+              </div>
+            )}
           </Card>
           <Card>
             <div className="border-b px-5 py-4">
@@ -445,7 +451,7 @@ export default async function ServiceOrderDetailPage({
               <ServiceOrderDocumentForm serviceOrderId={id} />
             ) : (
               <Link
-                href={`/ordens-de-servico/${id}/imprimir`}
+                href={`/ordens-de-servico/${id}/imprimir?type=ENTRY&format=A4`}
                 className="text-primary text-sm font-semibold hover:underline"
               >
                 Visualizar ficha para impressão

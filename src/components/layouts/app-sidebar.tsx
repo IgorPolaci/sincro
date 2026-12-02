@@ -20,6 +20,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { BRAND_NAME } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import type { BusinessUnit } from "@/lib/business-units";
 
@@ -73,11 +74,11 @@ export function AppSidebar({ unit }: { unit: BusinessUnit | null }) {
         )}
       >
         <div className="flex h-18 items-center justify-between border-b border-white/10 px-5">
-          <Link href="/dashboard" className="flex items-center gap-3 text-lg font-bold">
+          <Link href="/dashboard" className="flex items-center gap-3 text-base font-bold leading-tight">
             <span className="rounded-lg bg-emerald-400/15 p-2 text-emerald-300">
               <Boxes />
             </span>
-            Sincro
+            {BRAND_NAME}
           </Link>
           <button onClick={() => setOpen(false)} className="lg:hidden">
             <X />
@@ -106,7 +107,7 @@ export function AppSidebar({ unit }: { unit: BusinessUnit | null }) {
             );
           })}
         </nav>
-        <div className="border-t border-white/10 p-4 text-xs text-emerald-50/40">Sincro · ambiente seguro</div>
+        <div className="border-t border-white/10 p-4 text-xs text-emerald-50/40">{BRAND_NAME} · ambiente seguro</div>
       </aside>
     </>
   );

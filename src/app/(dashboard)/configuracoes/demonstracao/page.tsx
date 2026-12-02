@@ -11,7 +11,7 @@ export default function DemonstrationPage() {
       <div className="grid max-w-5xl gap-5 lg:grid-cols-2">
         <Card className="p-6">
           <p className="text-primary text-xs font-semibold tracking-wide uppercase">Apresentação comercial</p>
-          <h2 className="mt-2 text-lg font-semibold">Sincro Sneakers</h2>
+          <h2 className="mt-2 text-lg font-semibold">MH Informática e Celulares (Loja Demo)</h2>
           <p className="text-muted mt-2 text-sm">
             Monta uma loja de tênis completa na organização atual com identidade visual, cinco categorias, cinco marcas,
             18 produtos publicados, descrições comerciais, promoções, tamanhos, estoque, dez clientes, fidelidade,

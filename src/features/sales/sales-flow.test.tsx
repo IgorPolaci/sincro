@@ -244,11 +244,11 @@ describe("PDV: venda com e sem cliente, cancelamento com reversão e remoção d
       }),
     ).rejects.toThrow("NEXT_NOT_FOUND");
 
-    const { rerender } = render(<AppHeader name="Admin" organization="Sincro" currentUnit={unitA} />);
+    const { rerender } = render(<AppHeader name="Admin" organization="MH Informática e Celulares" currentUnit={unitA} />);
     expect(screen.queryByRole("link", { name: /Financeiro/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Caixa$/i })).not.toBeInTheDocument();
 
-    rerender(<AppHeader name="Admin" organization="Sincro" currentUnit={unitB} />);
+    rerender(<AppHeader name="Admin" organization="MH Informática e Celulares" currentUnit={unitB} />);
     expect(screen.queryByRole("link", { name: /Financeiro/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Caixa$/i })).not.toBeInTheDocument();
 

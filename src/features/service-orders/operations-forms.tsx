@@ -1,7 +1,8 @@
 "use client";
 
 import { FormEvent,useActionState,useState,useTransition } from "react";
-import { addChecklistItem,addServiceOrderPart,addServiceOrderService,registerServiceOrderPhoto,removeServiceOrderItem,updateChecklistItem,type ServiceOrderActionState } from "./actions";
+import { useRouter } from "next/navigation";
+import { addChecklistItem,addServiceOrderNote,addServiceOrderPart,addServiceOrderService,registerServiceOrderPhoto,removeServiceOrderItem,updateChecklistItem,type ServiceOrderActionState,type ServiceOrderBillingResult } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createClient } from "@/lib/supabase/client";
@@ -42,6 +43,55 @@ export function PhotoUploadForm({serviceOrderId}:{serviceOrderId:string}){
     startTransition(async()=>{const supabase=createClient();setProgress('Preparando envio…');const [{data:org},{data:order}]=await Promise.all([supabase.rpc('current_organization_id'),supabase.from('service_orders').select('business_unit_id').eq('id',serviceOrderId).maybeSingle()]);if(!org||!order){setProgress('');setState({error:'Ordem de serviço não encontrada.'});return}const extension={"image/jpeg":"jpg","image/png":"png","image/webp":"webp"}[photo.type];const path=`${org}/${order.business_unit_id}/${serviceOrderId}/${crypto.randomUUID()}.${extension}`;setProgress('Enviando ao armazenamento…');const {error:uploadError}=await supabase.storage.from('service-order-photos').upload(path,photo,{contentType:photo.type,upsert:false});if(uploadError){setProgress('');setState({error:'Não foi possível enviar a foto.'});return}setProgress('Registrando foto…');const result=await registerServiceOrderPhoto({serviceOrderId,storagePath:path,caption});if(result.error){await supabase.storage.from('service-order-photos').remove([path]);setProgress('');setState(result);return}form.reset();setProgress('');setState({});});
   }
   return <form onSubmit={submit} className="space-y-4"><label className="block text-sm font-medium">Foto<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required className="mt-2 block w-full rounded-lg border bg-white p-2 text-sm"/></label><label className="block text-sm font-medium">Legenda<Input name="caption" className="mt-2" maxLength={300}/></label><p className="text-xs text-muted">JPG, PNG ou WebP, até 10 MB. O arquivo é enviado diretamente ao armazenamento seguro.</p>{progress&&<p role="status" className="text-sm text-primary">{progress}</p>}<ErrorMessage error={state.error}/><Button disabled={pending}>{pending?'Enviando…':'Enviar foto'}</Button></form>;
+}
+
+export function AddServiceOrderNoteForm({ serviceOrderId }: { serviceOrderId: string }) {
+  const router = useRouter();
+  const [note, setNote] = useState("");
+  const [state, setState] = useState<ServiceOrderBillingResult>({});
+  const [pending, startTransition] = useTransition();
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setState({});
+    startTransition(async () => {
+      const result = await addServiceOrderNote({ serviceOrderId, note });
+      setState(result);
+      if (!result.error) {
+        setNote("");
+        router.refresh();
+      }
+    });
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <label className="block text-sm font-medium">
+        Nova anotação interna
+        <textarea
+          name="note"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          required
+          minLength={2}
+          maxLength={2000}
+          rows={3}
+          placeholder="Registre observações técnicas, recados para a equipe ou contatos internos…"
+          className="mt-2 w-full rounded-lg border bg-white p-3 text-sm"
+        />
+      </label>
+      <p className="text-xs text-muted">Visível apenas para a equipe; não aparece nos documentos impressos.</p>
+      <ErrorMessage error={state.error} />
+      {state.success && (
+        <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">
+          {state.success}
+        </p>
+      )}
+      <Button disabled={pending || note.trim().length < 2}>
+        {pending ? "Salvando…" : "Adicionar anotação"}
+      </Button>
+    </form>
+  );
 }
 
 function NumberField({name,label,defaultValue,step='0.01'}:{name:string;label:string;defaultValue:string;step?:string}){return <label className="text-sm font-medium">{label}<Input className="mt-2" name={name} type="number" min="0" step={step} defaultValue={defaultValue} required/></label>}

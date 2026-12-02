@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { normalizeBrandName } from "@/lib/brand";
 import { Storefront } from "@/features/delivery/storefront";
 
 type StorefrontProps = Parameters<typeof Storefront>[0];
@@ -20,10 +21,17 @@ export default async function PublicStorePage({ params }: { params: Promise<{ sl
   ]);
   if (error || !data) notFound();
   const catalog = data as Catalog;
+  const normalizedCatalog: Catalog = {
+    ...catalog,
+    store: {
+      ...catalog.store,
+      name: normalizeBrandName(catalog.store.name),
+    },
+  };
   const publicStatus = status as StorefrontProps["status"] | null;
   return (
     <Storefront
-      {...catalog}
+      {...normalizedCatalog}
       status={publicStatus ?? { is_open: false, message: "Loja fechada" }}
       suggestions={(suggestions ?? []) as StorefrontProps["suggestions"]}
     />

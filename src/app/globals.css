@@ -169,19 +169,63 @@ a {
 }
 .print-document {
   min-height: 100vh;
-  padding: 6rem 1rem 2rem;
-  background: #e5e7eb;
+  padding: 5rem 1rem 2rem;
+  background: #e2e8f0;
 }
 .print-sheet {
   margin: 0 auto;
-  background: #fff;
-  color: #111827;
-  box-shadow: 0 8px 30px rgb(15 23 42 / 0.14);
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 10px 32px rgb(15 23 42 / 0.16);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.dashboard-shell .print-sheet {
+  --border: #cbd5e1;
+  background-color: #ffffff;
+  color: #0f172a;
+}
+.dashboard-shell .print-sheet .bg-white {
+  background-color: #ffffff;
+}
+.dashboard-shell .print-sheet .bg-slate-50,
+.dashboard-shell .print-sheet .bg-slate-50\/70 {
+  background-color: #f8fafc;
+}
+.dashboard-shell .print-sheet .bg-slate-50\/60 {
+  background-color: rgb(248 250 252 / 0.72);
+}
+.dashboard-shell .print-sheet .bg-slate-50\/40 {
+  background-color: rgb(248 250 252 / 0.48);
+}
+.dashboard-shell .print-sheet .bg-slate-900 {
+  background-color: #0f172a;
+}
+.dashboard-shell .print-sheet .text-white {
+  color: #ffffff;
+}
+.dashboard-shell .print-sheet .text-slate-900 {
+  color: #0f172a;
+}
+.dashboard-shell .print-sheet .text-slate-800 {
+  color: #1e293b;
+}
+.dashboard-shell .print-sheet .text-slate-700 {
+  color: #334155;
+}
+.dashboard-shell .print-sheet .text-slate-600 {
+  color: #475569;
+}
+.dashboard-shell .print-sheet .text-slate-500 {
+  color: #64748b;
+}
+.dashboard-shell .print-sheet .text-slate-400 {
+  color: #94a3b8;
 }
 .print-sheet--a4 {
   width: 210mm;
   min-height: 297mm;
-  padding: 18mm;
+  padding: 8mm 10mm;
 }
 .print-sheet--80 {
   width: 80mm;
@@ -195,13 +239,15 @@ a {
 }
 @media print {
   @page {
-    margin: 0;
+    size: A4;
+    margin: 6mm;
   }
   body {
-    background: #fff;
+    background: #ffffff;
   }
   body aside,
   body > div > header,
+  .app-topbar,
   .print-document ~ * {
     display: none !important;
   }
@@ -213,10 +259,15 @@ a {
   .print-document {
     min-height: 0;
     padding: 0;
-    background: #fff;
+    background: #ffffff;
   }
   .print-sheet {
     margin: 0;
     box-shadow: none;
+  }
+  .print-sheet--a4 {
+    width: 100%;
+    min-height: 0;
+    padding: 0;
   }
 }

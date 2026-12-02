@@ -15,7 +15,7 @@ describe("ErrorRetry", () => {
 
     render(<ErrorRetry error={error} retry={retry} compact />);
 
-    expect(consoleError).toHaveBeenCalledWith("Sincro page error", error);
+    expect(consoleError).toHaveBeenCalledWith("MH Informática e Celulares page error", error);
     fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
     expect(retry).toHaveBeenCalledOnce();
   });
