@@ -27,10 +27,12 @@ function resolveFallbackHref(pathname: string | null) {
 export function BackButton({
   fallbackHref,
   tone = "dark",
+  iconOnly = false,
   className,
 }: {
   fallbackHref?: string;
   tone?: "dark" | "light";
+  iconOnly?: boolean;
   className?: string;
 }) {
   const router = useRouter();
@@ -50,26 +52,18 @@ export function BackButton({
       type="button"
       onClick={handleBack}
       aria-label="Voltar para a tela anterior"
+      title="Voltar"
       className={cn(
-        "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition",
+        "inline-flex shrink-0 items-center justify-center rounded-lg border text-xs font-semibold transition print:hidden",
+        iconOnly ? "h-9 w-9" : "h-9 gap-1.5 px-3",
         tone === "dark"
-          ? "border-white/10 bg-[#111622] text-slate-200 hover:border-white/20 hover:bg-white/5 hover:text-white"
+          ? "border-white/10 bg-[#111622] text-slate-300 hover:border-white/20 hover:bg-white/5 hover:text-white"
           : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900",
         className,
       )}
     >
-      <ArrowLeft className="h-3.5 w-3.5" />
-      Voltar
+      <ArrowLeft className="h-4 w-4" />
+      {!iconOnly && <span>Voltar</span>}
     </button>
-  );
-}
-
-export function DashboardBackBar() {
-  const pathname = usePathname();
-  if (pathname?.endsWith("/imprimir")) return null;
-  return (
-    <div className="-mb-2 print:hidden">
-      <BackButton tone="dark" />
-    </div>
   );
 }

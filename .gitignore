@@ -52,3 +52,9 @@ next-env.d.ts
 /supabase/.temp/
 playwright-report/
 test-results/
+
+# Customer data & import files (sensitive PII)
+/data/
+/imports/
+*.csv
+/supabase/carga_*.sql

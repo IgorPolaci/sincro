@@ -80,6 +80,11 @@ export type ReportServiceOrder = {
   updated_at?: string | null;
 };
 
+export type ReportServiceOrderStatusHistory = {
+  service_order_id: string;
+  changed_at: string;
+};
+
 export type ReportReturnMovement = {
   organization_id?: string;
   business_unit_id: string;
@@ -689,67 +694,69 @@ export function buildReplenishmentRankingReport({
   }
 
   // 2. Online / Delivery orders
-  const validOrdersById = new Map<string, ReportOnlineOrder>();
-  for (const order of onlineOrders) {
-    if (activeUnitId && order.business_unit_id !== activeUnitId) continue;
-    if (order.status !== "DELIVERED") continue;
-    if (organizationId && order.organization_id && order.organization_id !== organizationId) continue;
-    const effectiveDate = order.delivered_at;
-    if (!effectiveDate || !isDateInPeriod(effectiveDate, from, to, timeZone)) continue;
-    validOrdersById.set(order.id, order);
-  }
+  if (unit?.type !== "TECHNICAL_ASSISTANCE") {
+    const validOrdersById = new Map<string, ReportOnlineOrder>();
+    for (const order of onlineOrders) {
+      if (activeUnitId && order.business_unit_id !== activeUnitId) continue;
+      if (order.status !== "DELIVERED") continue;
+      if (organizationId && order.organization_id && order.organization_id !== organizationId) continue;
+      const effectiveDate = order.delivered_at;
+      if (!effectiveDate || !isDateInPeriod(effectiveDate, from, to, timeZone)) continue;
+      validOrdersById.set(order.id, order);
+    }
 
-  const orderItemsByOrderId = new Map<string, ReportOnlineOrderItem[]>();
-  for (const item of onlineOrderItems) {
-    if (!validOrdersById.has(item.order_id)) continue;
-    if (organizationId && item.organization_id && item.organization_id !== organizationId) continue;
-    const list = orderItemsByOrderId.get(item.order_id) ?? [];
-    list.push(item);
-    orderItemsByOrderId.set(item.order_id, list);
-  }
+    const orderItemsByOrderId = new Map<string, ReportOnlineOrderItem[]>();
+    for (const item of onlineOrderItems) {
+      if (!validOrdersById.has(item.order_id)) continue;
+      if (organizationId && item.organization_id && item.organization_id !== organizationId) continue;
+      const list = orderItemsByOrderId.get(item.order_id) ?? [];
+      list.push(item);
+      orderItemsByOrderId.set(item.order_id, list);
+    }
 
-  const orderReturns = buildReturnLookup(returnMovements, "ONLINE_ORDER", activeUnitId, organizationId);
+    const orderReturns = buildReturnLookup(returnMovements, "ONLINE_ORDER", activeUnitId, organizationId);
 
-  for (const [orderId, order] of validOrdersById.entries()) {
-    const lines = orderItemsByOrderId.get(orderId) ?? [];
-    if (!lines.length) continue;
+    for (const [orderId, order] of validOrdersById.entries()) {
+      const lines = orderItemsByOrderId.get(orderId) ?? [];
+      if (!lines.length) continue;
 
-    const evaluatedLines = allocateDiscountsAcrossLines(
-      lines.map((line) => ({
-        item: line,
-        quantity: Math.max(0, Number(line.quantity) || 0),
-        baseAmount:
-          line.total !== undefined && line.total !== null
-            ? roundMoney(Math.max(0, Number(line.total) || 0))
-            : roundMoney(Math.max(0, (Number(line.quantity) || 0) * (Number(line.unit_price) || 0))),
-      })),
-      Math.max(0, Number(order.discount ?? 0) || 0),
-    );
+      const evaluatedLines = allocateDiscountsAcrossLines(
+        lines.map((line) => ({
+          item: line,
+          quantity: Math.max(0, Number(line.quantity) || 0),
+          baseAmount:
+            line.total !== undefined && line.total !== null
+              ? roundMoney(Math.max(0, Number(line.total) || 0))
+              : roundMoney(Math.max(0, (Number(line.quantity) || 0) * (Number(line.unit_price) || 0))),
+        })),
+        Math.max(0, Number(order.discount ?? 0) || 0),
+      );
 
-    for (const evaluated of evaluatedLines) {
-      if (evaluated.quantity <= 0) continue;
-      const returnKey = `${orderId}:${evaluated.item.product_id}`;
-      const returnedSoFar = orderReturns.get(returnKey) ?? 0;
-      const deductedReturn = Math.min(evaluated.quantity, returnedSoFar);
-      if (deductedReturn > 0) {
-        orderReturns.set(returnKey, roundQuantity(returnedSoFar - deductedReturn));
+      for (const evaluated of evaluatedLines) {
+        if (evaluated.quantity <= 0) continue;
+        const returnKey = `${orderId}:${evaluated.item.product_id}`;
+        const returnedSoFar = orderReturns.get(returnKey) ?? 0;
+        const deductedReturn = Math.min(evaluated.quantity, returnedSoFar);
+        if (deductedReturn > 0) {
+          orderReturns.set(returnKey, roundQuantity(returnedSoFar - deductedReturn));
+        }
+
+        const netQty = roundQuantity(evaluated.quantity - deductedReturn);
+        if (netQty <= 0) continue;
+
+        const netAmount =
+          deductedReturn > 0
+            ? roundMoney(evaluated.netAmount * (netQty / evaluated.quantity))
+            : evaluated.netAmount;
+
+        accumulateProductLine({
+          productId: evaluated.item.product_id,
+          fallbackName: evaluated.item.product_name,
+          fallbackSku: evaluated.item.sku,
+          netQty,
+          netAmount,
+        });
       }
-
-      const netQty = roundQuantity(evaluated.quantity - deductedReturn);
-      if (netQty <= 0) continue;
-
-      const netAmount =
-        deductedReturn > 0
-          ? roundMoney(evaluated.netAmount * (netQty / evaluated.quantity))
-          : evaluated.netAmount;
-
-      accumulateProductLine({
-        productId: evaluated.item.product_id,
-        fallbackName: evaluated.item.product_name,
-        fallbackSku: evaluated.item.sku,
-        netQty,
-        netAmount,
-      });
     }
   }
 
@@ -1128,4 +1135,44 @@ function roundMoney(value: number): number {
 
 function roundQuantity(value: number): number {
   return Math.round((value + Number.EPSILON) * 1000) / 1000;
+}
+
+/**
+ * Attaches the most recent billing timestamp (changed_at) from status history to each service order.
+ */
+export function attachBillingDates<T extends ReportServiceOrder>(
+  serviceOrders: ReadonlyArray<T>,
+  historyRows: ReadonlyArray<ReportServiceOrderStatusHistory>,
+): Array<T & { history_billed_at: string | null }> {
+  const latestByOrderId = new Map<string, { timestamp: number; iso: string }>();
+
+  for (const row of historyRows) {
+    const timestamp = Date.parse(row.changed_at);
+    if (Number.isNaN(timestamp)) continue;
+
+    const current = latestByOrderId.get(row.service_order_id);
+    if (!current || timestamp > current.timestamp) {
+      latestByOrderId.set(row.service_order_id, {
+        timestamp,
+        iso: row.changed_at,
+      });
+    }
+  }
+
+  return serviceOrders.map((order) => ({
+    ...order,
+    history_billed_at: latestByOrderId.get(order.id)?.iso ?? order.history_billed_at ?? null,
+  }));
+}
+
+/**
+ * Splits an array of IDs into chunks of the given maximum size.
+ */
+export function chunkIds(ids: ReadonlyArray<string>, chunkSize = 200): string[][] {
+  if (chunkSize <= 0 || ids.length === 0) return [];
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    chunks.push(ids.slice(i, i + chunkSize));
+  }
+  return chunks;
 }

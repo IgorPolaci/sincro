@@ -1,197 +1,395 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
-import {
-  AlertCircle,
-  Clock,
-  ExternalLink,
-  History,
-  Smartphone,
-  User,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import { AlertCircle, ChevronDown, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { updateServiceOrderStatus } from "./actions";
-import { formatCurrency, formatTimeElapsed } from "@/lib/utils";
+import { loadMoreServiceOrders, updateServiceOrderStatus } from "./actions";
+import {
+  getStatusColorStyle,
+  groupOrdersByStatus,
+  isBlockedBoardTarget,
+  mergeUniqueOrders,
+  type KanbanOrder,
+  type KanbanStatus,
+} from "./board-utils";
+import { KanbanCard } from "./kanban-card";
 
-export type KanbanStatus = {
-  id: string;
-  code: string;
-  name: string;
-  color: string;
-  position: number;
-  is_final: boolean;
-};
-
-export type KanbanOrder = {
-  id: string;
-  number: string;
-  equipment_name: string;
-  imei: string | null;
-  total: number | string;
-  created_at: string;
-  status_id: string;
-  status_code: string;
-  status_entered_at: string;
-  customer_name: string;
-  customer_document: string | null;
-};
+export type { KanbanOrder, KanbanStatus } from "./board-utils";
 
 type Props = {
   statuses: KanbanStatus[];
   initialOrders: KanbanOrder[];
+  initialTotalByStatus: Record<string, number>;
+  q: string;
   activeStatusFilter?: string;
-};
-
-const toneFromColor = (color: string): "neutral" | "success" | "warning" | "danger" => {
-  if (color === "emerald" || color === "cyan") return "success";
-  if (color === "amber" || color === "orange" || color === "violet" || color === "blue") return "warning";
-  if (color === "red") return "danger";
-  return "neutral";
 };
 
 export function ServiceOrdersKanban({
   statuses,
   initialOrders,
+  initialTotalByStatus,
+  q,
   activeStatusFilter,
 }: Props) {
   const [orders, setOrders] = useState<KanbanOrder[]>(initialOrders);
-  const [prevInitial, setPrevInitial] = useState<KanbanOrder[]>(initialOrders);
-  if (initialOrders !== prevInitial) {
-    setPrevInitial(initialOrders);
+  const [totalByStatus, setTotalByStatus] =
+    useState<Record<string, number>>(initialTotalByStatus);
+
+  const [prevSyncKey, setPrevSyncKey] = useState(() => ({
+    initialOrders,
+    initialTotalByStatus,
+  }));
+  if (
+    initialOrders !== prevSyncKey.initialOrders ||
+    initialTotalByStatus !== prevSyncKey.initialTotalByStatus
+  ) {
+    setPrevSyncKey({ initialOrders, initialTotalByStatus });
     setOrders(initialOrders);
+    setTotalByStatus(initialTotalByStatus);
   }
 
   const [draggedOrderId, setDraggedOrderId] = useState<string | null>(null);
   const [dragOverColumnCode, setDragOverColumnCode] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [cancellationTarget, setCancellationTarget] = useState<{ orderId: string; targetCode: string } | null>(null);
+  const [loadingColumnCode, setLoadingColumnCode] = useState<string | null>(null);
+  const [cancellationTarget, setCancellationTarget] = useState<{
+    orderId: string;
+    targetCode: string;
+  } | null>(null);
   const [cancellationReason, setCancellationReason] = useState("");
   const [, startTransition] = useTransition();
-  const highlightedColumnRef = useRef<HTMLDivElement | null>(null);
 
-  // Scroll to activeStatusFilter column on mount if present
+  const highlightedColumnRef = useRef<HTMLDivElement | null>(null);
+  const columnBodyRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const scrollSnapshotRef = useRef<Record<string, number> | null>(null);
+
   useEffect(() => {
     if (activeStatusFilter && highlightedColumnRef.current) {
-      highlightedColumnRef.current.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      highlightedColumnRef.current.scrollIntoView({
+        behavior: "smooth",
+        inline: "center",
+        block: "nearest",
+      });
     }
   }, [activeStatusFilter]);
 
-  async function applyStatusChange(orderId: string, targetStatusCode: string, note?: string) {
-    const targetStatus = statuses.find((s) => s.code === targetStatusCode);
-    if (!targetStatus) return;
+  useLayoutEffect(() => {
+    const snapshot = scrollSnapshotRef.current;
+    if (!snapshot) return;
+    for (const [code, top] of Object.entries(snapshot)) {
+      const el = columnBodyRefs.current[code];
+      if (el) {
+        el.scrollTop = top;
+      }
+    }
+    scrollSnapshotRef.current = null;
+  }, [orders]);
 
-    // If target is CANCELADO and no note is provided, open cancellation dialog
-    if (targetStatusCode === "CANCELADO" && (!note || !note.trim())) {
-      setCancellationTarget({ orderId, targetCode: targetStatusCode });
+  const captureScrollPositions = () => {
+    const snapshot: Record<string, number> = {};
+    for (const [code, el] of Object.entries(columnBodyRefs.current)) {
+      if (el) {
+        snapshot[code] = el.scrollTop;
+      }
+    }
+    scrollSnapshotRef.current = snapshot;
+  };
+
+  const ordersByStatus = useMemo(
+    () => groupOrdersByStatus(statuses, orders),
+    [statuses, orders],
+  );
+
+  const handleMoveOrder = (orderId: string, targetStatusCode: string, note?: string) => {
+    setErrorMessage(null);
+    const currentOrder = orders.find((o) => o.id === orderId);
+    if (!currentOrder || currentOrder.status_code === targetStatusCode) return;
+
+    if (isBlockedBoardTarget(targetStatusCode)) {
+      setErrorMessage("Use a ficha da O.S. para faturar/estornar.");
       return;
     }
 
-    const previousOrders = [...orders];
+    if (targetStatusCode === "CANCELADO" && !note) {
+      setCancellationTarget({ orderId, targetCode: targetStatusCode });
+      setCancellationReason("");
+      return;
+    }
 
-    // Optimistic update
-    setOrders((current) =>
-      current.map((order) =>
-        order.id === orderId
+    const targetStatus = statuses.find((s) => s.code === targetStatusCode);
+    if (!targetStatus) return;
+
+    const sourceStatusCode = currentOrder.status_code;
+    const previousOrders = orders;
+    const previousTotals = totalByStatus;
+
+    captureScrollPositions();
+
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
           ? {
-              ...order,
-              status_id: targetStatus.id,
-              status_code: targetStatus.code,
-              status_entered_at: new Date().toISOString(),
-            }
-          : order,
+            ...o,
+            status_id: targetStatus.id,
+            status_code: targetStatus.code,
+            status_entered_at: new Date().toISOString(),
+          }
+          : o,
       ),
     );
-    setErrorMessage(null);
+
+    setTotalByStatus((prev) => ({
+      ...prev,
+      [sourceStatusCode]: Math.max(0, (prev[sourceStatusCode] ?? 1) - 1),
+      [targetStatusCode]: (prev[targetStatusCode] ?? 0) + 1,
+    }));
 
     startTransition(async () => {
-      const res = await updateServiceOrderStatus({
+      const result = await updateServiceOrderStatus({
         serviceOrderId: orderId,
         statusCode: targetStatusCode,
         note,
       });
 
-      if (res.error) {
-        // Rollback to previous state on failure/conflict
+      if (result.error) {
+        captureScrollPositions();
         setOrders(previousOrders);
-        setErrorMessage(`Falha na alteração: ${res.error}. O quadro foi reconciliado.`);
+        setTotalByStatus(previousTotals);
+        setErrorMessage(result.error);
       }
     });
-  }
+  };
 
-  function handleDragStart(e: React.DragEvent, orderId: string) {
-    e.dataTransfer.setData("text/plain", orderId);
-    e.dataTransfer.effectAllowed = "move";
-    setDraggedOrderId(orderId);
-  }
+  const handleLoadMore = async (statusCode: string) => {
+    const currentCount = (ordersByStatus[statusCode] ?? []).length;
+    if (loadingColumnCode === statusCode) return;
 
-  function handleDragEnd() {
-    setDraggedOrderId(null);
-    setDragOverColumnCode(null);
-  }
+    setErrorMessage(null);
+    setLoadingColumnCode(statusCode);
+    captureScrollPositions();
 
-  function handleDragOver(e: React.DragEvent, columnCode: string) {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    if (dragOverColumnCode !== columnCode) {
-      setDragOverColumnCode(columnCode);
+    try {
+      const result = await loadMoreServiceOrders({
+        statusCode,
+        offset: currentCount,
+        q,
+      });
+
+      if (result.error) {
+        setErrorMessage(result.error);
+        return;
+      }
+
+      if (result.orders) {
+        setOrders((prev) => mergeUniqueOrders(prev, result.orders!));
+      }
+      if (typeof result.total === "number") {
+        const nextTotal = result.total;
+        setTotalByStatus((prev) => ({
+          ...prev,
+          [statusCode]: nextTotal,
+        }));
+      }
+    } finally {
+      setLoadingColumnCode(null);
     }
-  }
+  };
 
-  function handleDragLeave(e: React.DragEvent, columnCode: string) {
-    if (dragOverColumnCode === columnCode) {
+  const handleDragStart = (e: React.DragEvent, orderId: string) => {
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", orderId);
+    setDraggedOrderId(orderId);
+  };
+
+  const handleDragOver = (e: React.DragEvent, statusCode: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = isBlockedBoardTarget(statusCode) ? "none" : "move";
+    if (dragOverColumnCode !== statusCode) {
+      setDragOverColumnCode(statusCode);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent, statusCode: string) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node) && dragOverColumnCode === statusCode) {
       setDragOverColumnCode(null);
     }
-  }
+  };
 
-  function handleDrop(e: React.DragEvent, targetCode: string) {
+  const handleDrop = (e: React.DragEvent, statusCode: string) => {
     e.preventDefault();
     setDragOverColumnCode(null);
     const orderId = e.dataTransfer.getData("text/plain") || draggedOrderId;
-    if (!orderId) return;
+    setDraggedOrderId(null);
 
-    const currentOrder = orders.find((o) => o.id === orderId);
-    if (!currentOrder || currentOrder.status_code === targetCode) return;
+    if (orderId) {
+      handleMoveOrder(orderId, statusCode);
+    }
+  };
 
-    applyStatusChange(orderId, targetCode);
-  }
+  const confirmCancellation = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancellationTarget) return;
+    if (cancellationReason.trim().length < 5) {
+      setErrorMessage("Informe um motivo com pelo menos 5 caracteres para cancelar.");
+      return;
+    }
+    const { orderId, targetCode } = cancellationTarget;
+    const reason = cancellationReason.trim();
+    setCancellationTarget(null);
+    setCancellationReason("");
+    handleMoveOrder(orderId, targetCode, reason);
+  };
 
   return (
-    <div className="space-y-4">
+    <div className="os-board-shell flex min-h-0 flex-1 flex-col gap-2.5">
       {errorMessage && (
-        <div
-          role="alert"
-          className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
-        >
+        <div className="flex shrink-0 items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-300">
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-5 w-5 text-red-600 shrink-0" />
+            <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{errorMessage}</span>
           </div>
-          <Button variant="ghost" className="h-8 px-2 text-xs" onClick={() => setErrorMessage(null)}>
+          <button
+            type="button"
+            onClick={() => setErrorMessage(null)}
+            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold hover:bg-red-500/20"
+          >
+            <X className="h-3.5 w-3.5" />
             Fechar
-          </Button>
+          </button>
         </div>
       )}
 
-      {/* Cancellation note dialog modal */}
+      {/* Trilho horizontal do quadro Kanban */}
+      <div className="os-scrollbar flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto pb-1.5 md:snap-none">
+        {statuses.map((status) => {
+          const columnOrders = ordersByStatus[status.code] ?? [];
+          const totalCount = totalByStatus[status.code] ?? columnOrders.length;
+          const isHighlighted = activeStatusFilter === status.code;
+          const isDropTarget = dragOverColumnCode === status.code;
+          const isBlocked = isBlockedBoardTarget(status.code);
+          const colorStyle = getStatusColorStyle(status.color);
+          const remaining = Math.max(0, totalCount - columnOrders.length);
+          const isLoadingMore = loadingColumnCode === status.code;
+
+          return (
+            <section
+              key={status.code}
+              ref={isHighlighted ? highlightedColumnRef : undefined}
+              onDragOver={(e) => handleDragOver(e, status.code)}
+              onDragLeave={(e) => handleDragLeave(e, status.code)}
+              onDrop={(e) => handleDrop(e, status.code)}
+              aria-label={`Coluna ${status.name}`}
+              className={`border-border bg-surface flex h-full max-h-[calc(100dvh-235px)] w-[85vw] shrink-0 snap-start flex-col rounded-xl border transition-all md:max-h-none md:w-[288px] ${isHighlighted ? "ring-primary ring-2" : ""
+                } ${isDropTarget
+                  ? isBlocked
+                    ? "ring-2 ring-amber-400/70"
+                    : "border-primary/60 bg-surface-elevated"
+                  : ""
+                }`}
+            >
+              {/* Cabeçalho fixo da coluna */}
+              <header className="border-border bg-surface-elevated flex shrink-0 items-center justify-between gap-2 rounded-t-xl border-b px-3 py-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${colorStyle.dotClass}`} />
+                  <h2 className="text-foreground truncate text-xs font-bold tracking-wide">
+                    {status.name}
+                  </h2>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {isBlocked && (
+                    <span
+                      title="Use a ficha da O.S. para faturar ou estornar"
+                      className="text-muted inline-flex items-center"
+                    >
+                      <Lock className="h-3 w-3" />
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums ${colorStyle.badgeClass}`}
+                  >
+                    {totalCount}
+                  </span>
+                </div>
+              </header>
+
+              {/* Corpo rolável independente */}
+              <div
+                ref={(el) => {
+                  columnBodyRefs.current[status.code] = el;
+                }}
+                className="os-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-2"
+              >
+                {columnOrders.length === 0 ? (
+                  <div className="border-border/70 text-muted flex h-24 items-center justify-center rounded-lg border border-dashed text-xs">
+                    Nenhuma O.S.
+                  </div>
+                ) : (
+                  columnOrders.map((order, index) => (
+                    <KanbanCard
+                      key={order.id}
+                      order={order}
+                      statusColor={status.color}
+                      statuses={statuses}
+                      isDragging={draggedOrderId === order.id}
+                      isPickupPriority={status.code === "AGUARDANDO_RETIRADA" && index === 0}
+                      onDragStart={handleDragStart}
+                      onDragEnd={() => {
+                        setDraggedOrderId(null);
+                        setDragOverColumnCode(null);
+                      }}
+                      onMove={(id, targetCode) => handleMoveOrder(id, targetCode)}
+                    />
+                  ))
+                )}
+
+                {remaining > 0 && (
+                  <button
+                    type="button"
+                    disabled={isLoadingMore}
+                    onClick={() => handleLoadMore(status.code)}
+                    className="border-border bg-surface-elevated text-muted hover:bg-accent hover:text-foreground flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    {isLoadingMore
+                      ? "Carregando…"
+                      : `Carregar mais (${remaining} restante${remaining === 1 ? "" : "s"})`}
+                  </button>
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      {/* Modal de motivo para cancelamento */}
       {cancellationTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl border bg-white p-6 shadow-xl">
-            <h3 className="text-lg font-bold">Motivo do cancelamento</h3>
-            <p className="mt-1 text-sm text-muted">
-              É obrigatório informar o motivo para registrar o cancelamento da ordem de serviço.
-            </p>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={confirmCancellation}
+            className="border-border bg-card text-foreground w-full max-w-md space-y-4 rounded-xl border p-6 shadow-xl"
+          >
+            <div>
+              <h3 className="text-base font-bold">Cancelar Ordem de Serviço</h3>
+              <p className="text-muted mt-1 text-xs">
+                Informe o motivo do cancelamento. Este registro é definitivo e ficará no histórico da O.S.
+              </p>
+            </div>
             <textarea
               required
+              minLength={5}
               rows={3}
               value={cancellationReason}
               onChange={(e) => setCancellationReason(e.target.value)}
-              placeholder="Descreva o motivo..."
-              className="mt-4 w-full rounded-lg border p-3 text-sm focus:border-primary focus:outline-none"
+              placeholder="Ex.: Cliente desistiu do reparo após orçamento."
+              className="border-border bg-surface text-foreground focus:border-primary w-full rounded-lg border p-3 text-sm outline-none"
             />
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="flex justify-end gap-2">
               <Button
+                type="button"
                 variant="secondary"
                 onClick={() => {
                   setCancellationTarget(null);
@@ -200,193 +398,13 @@ export function ServiceOrdersKanban({
               >
                 Voltar
               </Button>
-              <Button
-                disabled={!cancellationReason.trim()}
-                onClick={() => {
-                  const target = cancellationTarget;
-                  const reason = cancellationReason;
-                  setCancellationTarget(null);
-                  setCancellationReason("");
-                  applyStatusChange(target.orderId, target.targetCode, reason);
-                }}
-              >
+              <Button type="submit" className="bg-red-600 text-white hover:bg-red-700">
                 Confirmar cancelamento
               </Button>
             </div>
-          </div>
+          </form>
         </div>
       )}
-
-      {/* Kanban Board Container */}
-      <div
-        className="flex gap-4 overflow-x-auto pb-6 pt-2"
-        style={{ scrollSnapType: "x mandatory" }}
-        role="region"
-        aria-label="Quadro Kanban de Ordens de Serviço"
-      >
-        {statuses.map((status) => {
-          const isHighlighted = activeStatusFilter === status.code;
-          const isAguardandoRetirada = status.code === "AGUARDANDO_RETIRADA";
-
-          // Filter orders for this column
-          const columnOrders = orders.filter((o) => o.status_code === status.code);
-
-          // In "Aguardando retirada", prioritize oldest entries in this stage (oldest entered_at first)
-          if (isAguardandoRetirada) {
-            columnOrders.sort((a, b) => {
-              const timeA = new Date(a.status_entered_at || a.created_at).getTime();
-              const timeB = new Date(b.status_entered_at || b.created_at).getTime();
-              return timeA - timeB;
-            });
-          }
-
-          const isOver = dragOverColumnCode === status.code;
-
-          return (
-            <div
-              key={status.id}
-              ref={isHighlighted ? highlightedColumnRef : undefined}
-              onDragOver={(e) => handleDragOver(e, status.code)}
-              onDragLeave={(e) => handleDragLeave(e, status.code)}
-              onDrop={(e) => handleDrop(e, status.code)}
-              className={`flex w-80 shrink-0 flex-col rounded-2xl border transition ${
-                isHighlighted
-                  ? "border-primary ring-2 ring-primary/20 bg-slate-50/80"
-                  : isOver
-                    ? "border-primary/80 bg-blue-50/50"
-                    : "border-slate-200 bg-slate-50/50"
-              }`}
-              style={{ scrollSnapAlign: "start" }}
-              data-status={status.code}
-            >
-              {/* Column Header */}
-              <div className="flex items-center justify-between border-b bg-white px-4 py-3.5 rounded-t-2xl">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full ${
-                      status.color === "emerald"
-                        ? "bg-emerald-500"
-                        : status.color === "cyan"
-                          ? "bg-cyan-500"
-                          : status.color === "blue"
-                            ? "bg-blue-500"
-                            : status.color === "amber" || status.color === "orange"
-                              ? "bg-amber-500"
-                              : status.color === "red"
-                                ? "bg-red-500"
-                                : "bg-slate-400"
-                    }`}
-                  />
-                  <h3 className="text-sm font-bold tracking-tight text-slate-800">{status.name}</h3>
-                </div>
-                <Badge tone={toneFromColor(status.color)}>
-                  {columnOrders.length}
-                </Badge>
-              </div>
-
-              {/* Column Drop Zone / Card List */}
-              <div className="flex-1 space-y-3 p-3 min-h-[420px]">
-                {columnOrders.length === 0 ? (
-                  <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-slate-200 text-center text-xs text-muted">
-                    {isOver ? "Solte para mover aqui" : "Nenhuma O.S. nesta etapa"}
-                  </div>
-                ) : (
-                  columnOrders.map((order, idx) => {
-                    const timeInStatus = formatTimeElapsed(order.status_entered_at || order.created_at);
-                    const isOldestInQueue = isAguardandoRetirada && idx === 0;
-
-                    return (
-                      <div
-                        key={order.id}
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, order.id)}
-                        onDragEnd={handleDragEnd}
-                        className={`group relative rounded-xl border bg-white p-4 shadow-sm transition hover:border-slate-400 hover:shadow-md cursor-grab active:cursor-grabbing ${
-                          isOldestInQueue ? "border-amber-300 ring-1 ring-amber-200" : "border-slate-200"
-                        }`}
-                        tabIndex={0}
-                        aria-label={`O.S. ${order.number}, ${order.customer_name}, ${order.equipment_name}`}
-                      >
-                        {isOldestInQueue && (
-                          <div className="mb-2 inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                            <Clock className="h-3 w-3" />
-                            Prioridade: Entrada mais antiga na fila
-                          </div>
-                        )}
-
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="font-bold text-sm text-slate-900">{order.number}</span>
-                          <span className="text-xs font-semibold text-slate-700">
-                            {formatCurrency(order.total)}
-                          </span>
-                        </div>
-
-                        <div className="mt-2 space-y-1 text-xs text-slate-600">
-                          <div className="flex items-center gap-1.5 truncate font-medium text-slate-800">
-                            <User className="h-3.5 w-3.5 text-muted shrink-0" />
-                            <span className="truncate">{order.customer_name}</span>
-                          </div>
-                          <div className="flex items-center gap-1.5 truncate">
-                            <Smartphone className="h-3.5 w-3.5 text-muted shrink-0" />
-                            <span className="truncate">{order.equipment_name}</span>
-                            {order.imei && <span className="text-muted">({order.imei})</span>}
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[11px] text-muted pt-1">
-                            <Clock className="h-3 w-3 shrink-0" />
-                            <span>No status {timeInStatus}</span>
-                          </div>
-                        </div>
-
-                        {/* Actions: Links and Accessible Status Changer */}
-                        <div className="mt-4 flex items-center justify-between border-t pt-2.5 text-xs">
-                          <div className="flex items-center gap-2">
-                            <Link
-                              href={`/ordens-de-servico/${order.id}`}
-                              className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-                              title="Abrir ficha da O.S."
-                            >
-                              <span>Ficha</span>
-                              <ExternalLink className="h-3 w-3" />
-                            </Link>
-                            <span className="text-slate-300">·</span>
-                            <Link
-                              href={`/ordens-de-servico/${order.id}?aba=historico`}
-                              className="inline-flex items-center gap-1 text-muted hover:text-slate-700"
-                              title="Abrir histórico da O.S."
-                            >
-                              <History className="h-3 w-3" />
-                              <span>Histórico</span>
-                            </Link>
-                          </div>
-
-                          {/* Accessible status changer for keyboard/mobile */}
-                          <div className="relative">
-                            <select
-                              aria-label={`Alterar status da ${order.number}`}
-                              value={order.status_code}
-                              onChange={(e) => applyStatusChange(order.id, e.target.value)}
-                              className="h-7 rounded border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700 focus:border-primary focus:outline-none"
-                            >
-                              <option value="" disabled>
-                                Mover para...
-                              </option>
-                              {statuses.map((s) => (
-                                <option key={s.id} value={s.code} disabled={s.code === order.status_code}>
-                                  {s.name}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }

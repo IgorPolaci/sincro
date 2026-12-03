@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  attachBillingDates,
   buildReplenishmentRankingReport,
   calculateUnitSales,
   getLocalDateString,
   isDateInPeriod,
+  resolveAuthorizedReportScope,
   type ReportCounterSale,
   type ReportCounterSaleItem,
   type ReportOnlineOrder,
+  type ReportOnlineOrderItem,
   type ReportProductCatalogItem,
   type ReportReturnMovement,
   type ReportServiceOrder,
@@ -426,5 +429,159 @@ describe("Ranking para reposição", () => {
     expect(rankingStore.rows[0]?.minimumStock).toBe(1);
     expect(rankingStore.rows[0]?.netQuantitySold).toBe(4);
     expect(rankingStore.rows[0]?.minimumStock).toBe(1);
+  });
+});
+
+describe("attachBillingDates, isolamento de canais e escopo current", () => {
+  it("usa o histórico de faturamento mais recente por O.S., marca lacuna sem histórico e filtra corretamente no período", () => {
+    const rawOrders: ReportServiceOrder[] = [
+      {
+        id: "os-in-period",
+        organization_id: org1,
+        business_unit_id: unitAssistance.id,
+        status_code: "FATURADO",
+        total: 420,
+        created_at: "2026-10-01T10:00:00.000Z",
+        updated_at: "2026-11-28T15:00:00.000Z",
+      },
+      {
+        id: "os-out-of-period",
+        organization_id: org1,
+        business_unit_id: unitAssistance.id,
+        status_code: "FECHADO",
+        total: 300,
+        created_at: "2026-11-15T10:00:00.000Z",
+        updated_at: "2026-11-16T10:00:00.000Z",
+      },
+      {
+        id: "os-no-history",
+        organization_id: org1,
+        business_unit_id: unitAssistance.id,
+        status_code: "FATURADO",
+        total: 199,
+        created_at: "2026-11-12T10:00:00.000Z",
+      },
+    ];
+
+    const enriched = attachBillingDates(rawOrders, [
+      { service_order_id: "os-in-period", changed_at: "2026-10-20T12:00:00.000Z" },
+      { service_order_id: "os-in-period", changed_at: "2026-11-10T18:00:00.000Z" },
+      { service_order_id: "os-out-of-period", changed_at: "2026-10-31T18:00:00.000Z" },
+    ]);
+
+    expect(enriched[0]?.history_billed_at).toBe("2026-11-10T18:00:00.000Z");
+    expect(enriched[1]?.history_billed_at).toBe("2026-10-31T18:00:00.000Z");
+    expect(enriched[2]?.history_billed_at).toBeNull();
+
+    const summary = calculateUnitSales({
+      unit: unitAssistance,
+      organizationId: org1,
+      from: "2026-11-01",
+      to: "2026-11-30",
+      sales: [],
+      serviceOrders: enriched,
+    });
+
+    expect(summary.serviceOrderTotal).toBe(420);
+    expect(summary.serviceOrdersCount).toBe(1);
+    expect(summary.legacyGapsCount).toBe(1);
+    expect(summary.totalSales).toBe(420);
+  });
+
+  it("impede mistura entre ambientes mesmo com registros de outro canal", () => {
+    const leakedOnlineOrders: ReportOnlineOrder[] = [
+      {
+        id: "oo-leak",
+        organization_id: org1,
+        business_unit_id: unitAssistance.id, // mesmo id proposital para validar bloqueio por tipo
+        status: "DELIVERED",
+        total: 250,
+        created_at: "2026-11-10T12:00:00.000Z",
+        delivered_at: "2026-11-10T13:00:00.000Z",
+      },
+    ];
+
+    const leakedOnlineItems: ReportOnlineOrderItem[] = [
+      {
+        order_id: "oo-leak",
+        organization_id: org1,
+        product_id: "prod-leak",
+        product_name: "Item Delivery",
+        sku: "DLV-999",
+        quantity: 3,
+        unit_price: 80,
+        total: 240,
+      },
+    ];
+
+    const leakedServiceOrders: ReportServiceOrder[] = [
+      {
+        id: "os-leak",
+        organization_id: org1,
+        business_unit_id: unitStore.id, // mesmo id proposital para validar bloqueio por tipo
+        status_code: "FATURADO",
+        total: 500,
+        history_billed_at: "2026-11-10T14:00:00.000Z",
+      },
+    ];
+
+    const assistanceSummary = calculateUnitSales({
+      unit: unitAssistance,
+      organizationId: org1,
+      from: "2026-11-01",
+      to: "2026-11-30",
+      sales: [],
+      onlineOrders: leakedOnlineOrders,
+      serviceOrders: [],
+    });
+    expect(assistanceSummary.deliveryTotal).toBe(0);
+    expect(assistanceSummary.totalSales).toBe(0);
+
+    const rankingAssistance = buildReplenishmentRankingReport({
+      unit: unitAssistance,
+      scopedUnitId: unitAssistance.id,
+      organizationId: org1,
+      from: "2026-11-01",
+      to: "2026-11-30",
+      products: [
+        {
+          id: "prod-leak",
+          organization_id: org1,
+          business_unit_id: unitAssistance.id,
+          name: "Item Delivery",
+          sku: "DLV-999",
+          is_accessory: false,
+          current_stock: 10,
+        },
+      ],
+      sales: [],
+      onlineOrders: leakedOnlineOrders,
+      onlineOrderItems: leakedOnlineItems,
+    });
+    expect(rankingAssistance.rows).toHaveLength(0);
+
+    const storeSummary = calculateUnitSales({
+      unit: unitStore,
+      organizationId: org1,
+      from: "2026-11-01",
+      to: "2026-11-30",
+      sales: [],
+      onlineOrders: [],
+      serviceOrders: leakedServiceOrders,
+    });
+    expect(storeSummary.serviceOrderTotal).toBe(0);
+    expect(storeSummary.totalSales).toBe(0);
+  });
+
+  it("mantém o escopo restrito à unidade ativa quando scope=current", () => {
+    const resolved = resolveAuthorizedReportScope({
+      scope: "current",
+      current: unitAssistance,
+      units: [unitAssistance, unitStore],
+      organizationId: org1,
+    });
+
+    expect(resolved.selectedUnit?.id).toBe(unitAssistance.id);
+    expect(resolved.scopedUnitIds).toEqual([unitAssistance.id]);
   });
 });

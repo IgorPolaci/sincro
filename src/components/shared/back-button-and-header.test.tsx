@@ -17,7 +17,8 @@ vi.mock("@/features/auth/actions", () => ({
 }));
 
 import { AppHeader } from "@/components/layouts/app-header";
-import { BackButton, DashboardBackBar } from "./back-button";
+import { BackButton } from "./back-button";
+import { PageHeader } from "./page-header";
 import type { BusinessUnit } from "@/lib/business-units";
 
 const techUnit: BusinessUnit = {
@@ -61,22 +62,19 @@ describe("AppHeader dropdowns e navegação de volta", () => {
     expect(screen.queryByRole("menuitem", { name: /Estoque/i })).not.toBeInTheDocument();
   });
 
-  it("exibe o botão Voltar nas telas do painel e oculta apenas na página de impressão", () => {
+  it("integra o botão Voltar no PageHeader e usa router.back ou fallback da rota", () => {
     const originalHistoryLength = window.history.length;
     Object.defineProperty(window.history, "length", { configurable: true, value: 3 });
 
-    const { rerender } = render(<DashboardBackBar />);
+    const { rerender } = render(<PageHeader title="João Vitor Lima" description="Cliente" />);
+    expect(screen.getByRole("heading", { name: "João Vitor Lima" })).toBeInTheDocument();
     const backBtn = screen.getByRole("button", { name: "Voltar para a tela anterior" });
     fireEvent.click(backBtn);
     expect(mockBack).toHaveBeenCalledOnce();
 
-    mockPathname.mockReturnValue("/ordens-de-servico/abc/imprimir");
-    rerender(<DashboardBackBar />);
-    expect(screen.queryByRole("button", { name: "Voltar para a tela anterior" })).not.toBeInTheDocument();
-
     Object.defineProperty(window.history, "length", { configurable: true, value: 1 });
     mockPathname.mockReturnValue("/clientes/123");
-    rerender(<BackButton />);
+    rerender(<BackButton iconOnly />);
     fireEvent.click(screen.getByRole("button", { name: "Voltar para a tela anterior" }));
     expect(mockPush).toHaveBeenCalledWith("/clientes");
 

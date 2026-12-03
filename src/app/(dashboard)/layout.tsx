@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { AppHeader } from "@/components/layouts/app-header";
-import { DashboardBackBar } from "@/components/shared/back-button";
 import { SetupRequired } from "@/components/shared/setup-required";
 import { isSupabaseConfigured } from "@/lib/env";
 import { requireProfile } from "@/lib/auth";
@@ -32,7 +31,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
         currentUnit={currentUnit}
       />
       <main className="dashboard-main mx-auto max-w-[1180px] space-y-6 px-4 py-8 sm:px-6 lg:px-8 print:max-w-none print:p-0">
-        <DashboardBackBar />
         {children}
       </main>
     </div>

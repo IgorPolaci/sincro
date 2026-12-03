@@ -15,8 +15,46 @@ export const serviceOrderSchema=z.object({
   warrantyReferenceId:z.union([z.uuid(),z.literal('')]).optional().transform(value=>value||undefined),
 });
 
+export const SERVICE_ORDER_STATUS_COLORS = [
+  "slate",
+  "blue",
+  "cyan",
+  "emerald",
+  "amber",
+  "orange",
+  "red",
+  "violet",
+] as const;
+
+export type ServiceOrderStatusColor = (typeof SERVICE_ORDER_STATUS_COLORS)[number];
+
 export const serviceOrderStatusSchema=z.object({
-  serviceOrderId:z.uuid(),statusCode:z.string().trim().regex(/^[A-Z_]+$/),note:optionalText(500),
+  serviceOrderId:z.uuid(),statusCode:z.string().trim().regex(/^[A-Z0-9_]+$/),note:optionalText(500),
+});
+
+export const loadMoreServiceOrdersSchema = z.object({
+  statusCode: z.string().trim().regex(/^[A-Z0-9_]+$/),
+  offset: z.number().int().min(0).max(50000),
+  q: z.string().trim().max(120).optional().default(""),
+});
+
+export const saveServiceOrderStatusSchema = z.object({
+  statusId: z.uuid().nullable().optional().default(null),
+  name: z
+    .string()
+    .trim()
+    .min(2, "O nome da coluna deve ter pelo menos 2 caracteres.")
+    .max(40, "O nome da coluna pode ter no máximo 40 caracteres."),
+  color: z.enum(SERVICE_ORDER_STATUS_COLORS),
+});
+
+export const toggleServiceOrderStatusActiveSchema = z.object({
+  statusId: z.uuid(),
+  active: z.boolean(),
+});
+
+export const reorderServiceOrderStatusesSchema = z.object({
+  statusIds: z.array(z.uuid()).min(1, "Informe ao menos uma coluna ativa."),
 });
 
 export const serviceOrderServiceSchema=z.object({

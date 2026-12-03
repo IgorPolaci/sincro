@@ -5,7 +5,26 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { can } from "@/lib/permissions";
-import { checklistItemSchema, checklistUpdateSchema, serviceOrderBillingSchema, serviceOrderDocumentSchema, serviceOrderItemRemovalSchema, serviceOrderNoteSchema, serviceOrderPartSchema, serviceOrderPhotoRegistrationSchema, serviceOrderRefundSchema, serviceOrderSchema, serviceOrderServiceSchema, serviceOrderStatusSchema } from "@/lib/validations/service-order";
+import { isBlockedBoardTarget, type KanbanOrder, type KanbanStatus } from "./board-utils";
+import { fetchColumnMoreOrders, fetchServiceOrderStatuses } from "./queries";
+import {
+  checklistItemSchema,
+  checklistUpdateSchema,
+  loadMoreServiceOrdersSchema,
+  reorderServiceOrderStatusesSchema,
+  saveServiceOrderStatusSchema,
+  serviceOrderBillingSchema,
+  serviceOrderDocumentSchema,
+  serviceOrderItemRemovalSchema,
+  serviceOrderNoteSchema,
+  serviceOrderPartSchema,
+  serviceOrderPhotoRegistrationSchema,
+  serviceOrderRefundSchema,
+  serviceOrderSchema,
+  serviceOrderServiceSchema,
+  serviceOrderStatusSchema,
+  toggleServiceOrderStatusActiveSchema,
+} from "@/lib/validations/service-order";
 
 export type ServiceOrderActionState = { error?: string };
 export type ServiceOrderBillingResult = { error?: string; success?: string };
@@ -51,6 +70,9 @@ export async function updateServiceOrderStatus(input: {
 }): Promise<{ success?: boolean; error?: string }> {
   const parsed = serviceOrderStatusSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  if (isBlockedBoardTarget(parsed.data.statusCode)) {
+    return { error: "Use a ficha da O.S. para faturar/estornar." };
+  }
   const { current } = await getBusinessUnitContext();
   if (!current) return { error: "Selecione uma unidade operacional." };
   if (!(await can({ businessUnitId: current.id }, "service_order.update"))) {
@@ -192,4 +214,232 @@ export async function addServiceOrderNote(input: unknown): Promise<ServiceOrderB
   }
   revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`);
   return { success: "Anotação interna adicionada." };
+}
+
+function mapStatusConfigRpcError(message: string, fallback: string): string {
+  const moveMatch = message.match(/Mova as \d+ O\.S\. antes de ocultar\./);
+  if (moveMatch) return moveMatch[0];
+  if (message.includes("Acesso negado")) return "Você não possui permissão para configurar colunas de O.S.";
+  if (message.includes("Já existe uma coluna ativa")) return "Já existe uma coluna ativa com esse nome.";
+  if (message.includes("Status protegido")) return "Colunas operacionais protegidas não podem ser ocultadas.";
+  if (message.includes("entre 2 e 40")) return "O nome da coluna deve ter entre 2 e 40 caracteres.";
+  if (message.includes("Cor de coluna inválida")) return "Selecione uma cor válida para a coluna.";
+  if (message.includes("Unidade de negócio inválida") || message.includes("Assistência Técnica")) {
+    return "Configuração de colunas disponível apenas na Assistência Técnica.";
+  }
+  if (message.includes("todas as colunas ativas") || message.includes("duplicados")) {
+    return "A ordem enviada não corresponde às colunas ativas atuais. Recarregue a página e tente novamente.";
+  }
+  if (message.includes("não encontrada")) return "Coluna de status não encontrada.";
+  return fallback;
+}
+
+export async function loadMoreServiceOrders(input: {
+  statusCode: string;
+  offset: number;
+  q?: string;
+}): Promise<{ orders?: KanbanOrder[]; total?: number; hasMore?: boolean; error?: string }> {
+  const parsed = loadMoreServiceOrdersSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Parâmetros inválidos para carregar ordens." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Sessão expirada. Faça login novamente." };
+
+  const { current } = await getBusinessUnitContext();
+  if (!current || current.type !== "TECHNICAL_ASSISTANCE") {
+    return { error: "Selecione a unidade Assistência Técnica." };
+  }
+
+  if (!(await can({ businessUnitId: current.id }, "service_order.view"))) {
+    return { error: "Você não possui permissão para visualizar ordens de serviço." };
+  }
+
+  const { data: statusRow } = await supabase
+    .from("service_order_statuses")
+    .select("id")
+    .eq("business_unit_id", current.id)
+    .eq("code", parsed.data.statusCode)
+    .eq("active", true)
+    .maybeSingle();
+
+  if (!statusRow) {
+    return { error: "Coluna de status não encontrada." };
+  }
+
+  try {
+    const result = await fetchColumnMoreOrders(
+      supabase,
+      current.id,
+      statusRow.id,
+      parsed.data.offset,
+      parsed.data.q,
+    );
+    return result;
+  } catch {
+    return { error: "Não foi possível carregar mais ordens desta coluna." };
+  }
+}
+
+export async function saveServiceOrderStatusAction(input: {
+  statusId?: string | null;
+  name: string;
+  color: string;
+}): Promise<{ status?: KanbanStatus; error?: string }> {
+  const parsed = saveServiceOrderStatusSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Dados inválidos para a coluna." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Sessão expirada. Faça login novamente." };
+
+  const { current } = await getBusinessUnitContext();
+  if (!current || current.type !== "TECHNICAL_ASSISTANCE") {
+    return { error: "Selecione a unidade Assistência Técnica." };
+  }
+
+  if (!(await can({ businessUnitId: current.id }, "service_catalog.manage"))) {
+    return { error: "Você não possui permissão para gerenciar colunas de O.S." };
+  }
+
+  const { data, error } = await supabase.rpc("save_service_order_status", {
+    p_business_unit_id: current.id,
+    p_status_id: parsed.data.statusId ?? undefined,
+    p_name: parsed.data.name,
+    p_color: parsed.data.color,
+  });
+
+  if (error || !data) {
+    return {
+      error: mapStatusConfigRpcError(
+        error?.message ?? "",
+        "Não foi possível salvar a coluna de status.",
+      ),
+    };
+  }
+
+  revalidatePath("/ordens-de-servico");
+  revalidatePath("/dashboard");
+
+  return {
+    status: {
+      id: data.id,
+      code: data.code,
+      name: data.name,
+      color: data.color,
+      position: data.position,
+      is_final: data.is_final,
+      active: data.active,
+    },
+  };
+}
+
+export async function toggleServiceOrderStatusActiveAction(input: {
+  statusId: string;
+  active: boolean;
+}): Promise<{ status?: KanbanStatus; error?: string }> {
+  const parsed = toggleServiceOrderStatusActiveSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Parâmetros inválidos." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Sessão expirada. Faça login novamente." };
+
+  const { current } = await getBusinessUnitContext();
+  if (!current || current.type !== "TECHNICAL_ASSISTANCE") {
+    return { error: "Selecione a unidade Assistência Técnica." };
+  }
+
+  if (!(await can({ businessUnitId: current.id }, "service_catalog.manage"))) {
+    return { error: "Você não possui permissão para gerenciar colunas de O.S." };
+  }
+
+  const { data, error } = await supabase.rpc("set_service_order_status_active", {
+    p_status_id: parsed.data.statusId,
+    p_active: parsed.data.active,
+  });
+
+  if (error || !data) {
+    return {
+      error: mapStatusConfigRpcError(
+        error?.message ?? "",
+        parsed.data.active
+          ? "Não foi possível restaurar a coluna."
+          : "Não foi possível ocultar a coluna.",
+      ),
+    };
+  }
+
+  revalidatePath("/ordens-de-servico");
+  revalidatePath("/dashboard");
+
+  return {
+    status: {
+      id: data.id,
+      code: data.code,
+      name: data.name,
+      color: data.color,
+      position: data.position,
+      is_final: data.is_final,
+      active: data.active,
+    },
+  };
+}
+
+export async function reorderServiceOrderStatusesAction(input: {
+  statusIds: string[];
+}): Promise<{ statuses?: KanbanStatus[]; error?: string }> {
+  const parsed = reorderServiceOrderStatusesSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Ordem de colunas inválida." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Sessão expirada. Faça login novamente." };
+
+  const { current } = await getBusinessUnitContext();
+  if (!current || current.type !== "TECHNICAL_ASSISTANCE") {
+    return { error: "Selecione a unidade Assistência Técnica." };
+  }
+
+  if (!(await can({ businessUnitId: current.id }, "service_catalog.manage"))) {
+    return { error: "Você não possui permissão para reordenar colunas de O.S." };
+  }
+
+  const { error } = await supabase.rpc("reorder_service_order_statuses", {
+    p_business_unit_id: current.id,
+    p_status_ids: parsed.data.statusIds,
+  });
+
+  if (error) {
+    return {
+      error: mapStatusConfigRpcError(
+        error.message,
+        "Não foi possível reordenar as colunas.",
+      ),
+    };
+  }
+
+  const { activeStatuses } = await fetchServiceOrderStatuses(supabase, current.id);
+
+  revalidatePath("/ordens-de-servico");
+
+  return {
+    statuses: activeStatuses,
+  };
 }

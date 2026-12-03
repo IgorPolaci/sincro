@@ -1,14 +1,17 @@
 import Link from "next/link";
-import { Award, Download, PackageMinus, Receipt, ShoppingBag, TrendingUp, AlertTriangle } from "lucide-react";
+import { AlertTriangle, Award, Download, PackageMinus, Receipt, ShoppingBag, TrendingUp } from "lucide-react";
 import { z } from "zod";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import {
+  attachBillingDates,
   buildCounterAccessoriesReport,
   buildReplenishmentRankingReport,
   calculateUnitSales,
+  chunkIds,
+  getLocalDateString,
   resolveAuthorizedReportScope,
   type ReportCounterSale,
   type ReportCounterSaleItem,
@@ -17,18 +20,29 @@ import {
   type ReportProductCatalogItem,
   type ReportReturnMovement,
   type ReportServiceOrder,
+  type ReportServiceOrderStatusHistory,
 } from "@/features/reports/calculate";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { createClient } from "@/lib/supabase/server";
 import { formatCurrency } from "@/lib/utils";
 
 const filtersSchema = z.object({
-  scope: z.string().trim().optional().default("current"),
-  from: z.iso.date().optional(),
-  to: z.iso.date().optional(),
+  from: z.iso.date().optional().catch(undefined),
+  to: z.iso.date().optional().catch(undefined),
 });
 
 export const metadata = { title: "Relatórios" };
+
+function logReportQueryError(
+  table: string,
+  error: { code?: string | null; message?: string | null },
+) {
+  console.error("[relatorios] Falha na consulta", {
+    table,
+    code: error.code ?? "UNKNOWN",
+    message: error.message ?? "Erro desconhecido",
+  });
+}
 
 export default async function ReportsPage({
   searchParams,
@@ -37,31 +51,44 @@ export default async function ReportsPage({
 }) {
   const raw = await searchParams;
   const now = new Date();
-  const startDefault = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+  const todayLocal = getLocalDateString(now);
+  const startDefault = `${todayLocal.slice(0, 7)}-01`;
   const parsed = filtersSchema.parse(raw);
   const from = parsed.from ?? startDefault;
-  const to = parsed.to ?? now.toISOString().slice(0, 10);
+  const to = parsed.to ?? todayLocal;
 
-  const [supabase, { current, units }] = await Promise.all([createClient(), getBusinessUnitContext()]);
+  const [supabase, { current, units }] = await Promise.all([
+    createClient(),
+    getBusinessUnitContext(),
+  ]);
+
   const reportScope = resolveAuthorizedReportScope({
-    scope: parsed.scope,
+    scope: "current",
     current,
     units,
   });
 
-  const selectedUnit = reportScope.selectedUnit ?? current;
+  const selectedUnit = reportScope.selectedUnit;
   if (!selectedUnit) {
     return (
       <>
-        <PageHeader title="Relatórios" description="Indicadores operacionais e de reposição do ambiente ativo." />
+        <PageHeader
+          title="Relatórios"
+          description="Indicadores operacionais e de reposição do ambiente ativo."
+        />
         <Card className="p-10">
-          <EmptyState title="Nenhuma unidade selecionada" description="Selecione um ambiente operacional para visualizar os relatórios." />
+          <EmptyState
+            title="Nenhuma unidade selecionada"
+            description="Selecione um ambiente operacional para visualizar os relatórios."
+          />
         </Card>
       </>
     );
   }
 
   const unitId = selectedUnit.id;
+  const isAssistance = selectedUnit.type === "TECHNICAL_ASSISTANCE";
+  const isDelivery = selectedUnit.type === "STORE_DELIVERY";
 
   let readFailure = false;
   let rawSales: ReportCounterSale[] = [];
@@ -74,21 +101,28 @@ export default async function ReportsPage({
   let lowStockCount = 0;
 
   const emptyAsyncResult = Promise.resolve({ data: [] as never[], error: null });
+  const emptySingleResult = Promise.resolve({ data: null as { id: string } | null, error: null });
 
   try {
-    const [salesResult, ordersResult, osResult, inventoryResult, productsResult, returnsResult] = await Promise.all([
-      selectedUnit.type === "STORE_DELIVERY" || selectedUnit.type === "TECHNICAL_ASSISTANCE"
-        ? supabase
-            .from("sales")
-            .select(
-              "id,business_unit_id,customer_id,status,subtotal,discount,total,created_at,sale_items(id,sale_id,product_id,product_name,sku,quantity,unit_price,discount,total)",
-            )
-            .eq("business_unit_id", unitId)
-            .gte("created_at", `${from}T00:00:00-03:00`)
-            .lte("created_at", `${to}T23:59:59.999-03:00`)
-        : emptyAsyncResult,
+    const [
+      salesResult,
+      ordersResult,
+      osResult,
+      billedStatusResult,
+      inventoryResult,
+      productsResult,
+      returnsResult,
+    ] = await Promise.all([
+      supabase
+        .from("sales")
+        .select(
+          "id,business_unit_id,customer_id,status,subtotal,discount,total,created_at,sale_items(id,sale_id,product_id,product_name,sku,quantity,unit_price,discount,total)",
+        )
+        .eq("business_unit_id", unitId)
+        .gte("created_at", `${from}T00:00:00-03:00`)
+        .lte("created_at", `${to}T23:59:59.999-03:00`),
 
-      selectedUnit.type === "STORE_DELIVERY"
+      isDelivery
         ? supabase
             .from("online_orders")
             .select(
@@ -100,13 +134,24 @@ export default async function ReportsPage({
             .lte("delivered_at", `${to}T23:59:59.999-03:00`)
         : emptyAsyncResult,
 
-      selectedUnit.type === "TECHNICAL_ASSISTANCE"
+      isAssistance
         ? supabase
             .from("service_orders")
-            .select("id,total,business_unit_id,customer_id,created_at,updated_at,billed_at,service_order_statuses!inner(code)")
+            .select(
+              "id,total,business_unit_id,customer_id,created_at,updated_at,service_order_statuses!inner(code)",
+            )
             .in("service_order_statuses.code", ["FATURADO", "FECHADO"])
             .eq("business_unit_id", unitId)
         : emptyAsyncResult,
+
+      isAssistance
+        ? supabase
+            .from("service_order_statuses")
+            .select("id")
+            .eq("business_unit_id", unitId)
+            .eq("code", "FATURADO")
+            .maybeSingle()
+        : emptySingleResult,
 
       supabase
         .from("inventory")
@@ -115,7 +160,7 @@ export default async function ReportsPage({
 
       supabase
         .from("products")
-        .select("id,name,sku,is_accessory,minimum_stock,inventory(quantity)")
+        .select("id,name,sku,is_accessory,minimum_stock")
         .eq("business_unit_id", unitId)
         .is("deleted_at", null),
 
@@ -124,12 +169,30 @@ export default async function ReportsPage({
         .select("business_unit_id,product_id,type,quantity,reference_type,reference_id,created_at")
         .eq("business_unit_id", unitId)
         .in("type", ["RETURN"])
-        .in("reference_type", ["SALE", "ONLINE_ORDER"]),
+        .in("reference_type", isDelivery ? ["SALE", "ONLINE_ORDER"] : ["SALE"]),
     ]);
 
-    if (salesResult.error || ordersResult.error || osResult.error || productsResult.error) {
-      readFailure = true;
-    } else {
+    const queryChecks: Array<{
+      table: string;
+      error: { code?: string | null; message?: string | null } | null;
+    }> = [
+      { table: "sales", error: salesResult.error },
+      { table: "online_orders", error: ordersResult.error },
+      { table: "service_orders", error: osResult.error },
+      { table: "service_order_statuses", error: billedStatusResult.error },
+      { table: "inventory", error: inventoryResult.error },
+      { table: "products", error: productsResult.error },
+      { table: "inventory_movements", error: returnsResult.error },
+    ];
+
+    for (const check of queryChecks) {
+      if (check.error) {
+        logReportQueryError(check.table, check.error);
+        readFailure = true;
+      }
+    }
+
+    if (!readFailure) {
       rawSales = ((salesResult.data ?? []) as unknown as (ReportCounterSale & {
         sale_items?: ReportCounterSaleItem[] | null;
       })[]).map((sale) => {
@@ -138,33 +201,76 @@ export default async function ReportsPage({
         return sale;
       });
 
-      rawOrders = ((ordersResult.data ?? []) as unknown as (ReportOnlineOrder & {
-        online_order_items?: ReportOnlineOrderItem[] | null;
-      })[]).map((order) => {
-        const items = order.online_order_items ?? [];
-        items.forEach((it) => onlineOrderItems.push({ ...it, order_id: it.order_id || order.id }));
-        return order;
-      });
+      if (isDelivery) {
+        rawOrders = ((ordersResult.data ?? []) as unknown as (ReportOnlineOrder & {
+          online_order_items?: ReportOnlineOrderItem[] | null;
+        })[]).map((order) => {
+          const items = order.online_order_items ?? [];
+          items.forEach((it) => onlineOrderItems.push({ ...it, order_id: it.order_id || order.id }));
+          return order;
+        });
+      }
 
-      rawServiceOrders = ((osResult.data ?? []) as unknown as Array<{
-        id: string;
-        total: number | string;
-        business_unit_id: string;
-        customer_id?: string | null;
-        created_at: string;
-        updated_at?: string | null;
-        billed_at?: string | null;
-        service_order_statuses: { code: string };
-      }>).map((os) => ({
-        id: os.id,
-        total: os.total,
-        business_unit_id: os.business_unit_id,
-        customer_id: os.customer_id,
-        status_code: os.service_order_statuses.code,
-        billed_at: os.billed_at,
-        created_at: os.created_at,
-        updated_at: os.updated_at,
-      }));
+      if (isAssistance) {
+        const mappedServiceOrders: ReportServiceOrder[] = (
+          (osResult.data ?? []) as unknown as Array<{
+            id: string;
+            total: number | string;
+            business_unit_id: string;
+            customer_id?: string | null;
+            created_at: string;
+            updated_at?: string | null;
+            service_order_statuses: { code: string };
+          }>
+        ).map((os) => ({
+          id: os.id,
+          total: os.total,
+          business_unit_id: os.business_unit_id,
+          customer_id: os.customer_id,
+          status_code: os.service_order_statuses.code,
+          created_at: os.created_at,
+          updated_at: os.updated_at,
+        }));
+
+        const billedStatusId = billedStatusResult.data?.id;
+        if (mappedServiceOrders.length > 0 && billedStatusId) {
+          const batches = chunkIds(
+            mappedServiceOrders.map((os) => os.id),
+            200,
+          );
+          const historyResults = await Promise.all(
+            batches.map((batch) =>
+              supabase
+                .from("service_order_status_history")
+                .select("service_order_id,changed_at")
+                .eq("business_unit_id", unitId)
+                .eq("to_status_id", billedStatusId)
+                .in("service_order_id", batch),
+            ),
+          );
+
+          const allHistoryRows: ReportServiceOrderStatusHistory[] = [];
+          for (const historyResult of historyResults) {
+            if (historyResult.error) {
+              logReportQueryError("service_order_status_history", historyResult.error);
+              readFailure = true;
+              break;
+            }
+            for (const row of historyResult.data ?? []) {
+              allHistoryRows.push({
+                service_order_id: row.service_order_id,
+                changed_at: row.changed_at,
+              });
+            }
+          }
+
+          if (!readFailure) {
+            rawServiceOrders = attachBillingDates(mappedServiceOrders, allHistoryRows);
+          }
+        } else {
+          rawServiceOrders = attachBillingDates(mappedServiceOrders, []);
+        }
+      }
 
       const inventoryStockMap = new Map<string, number>();
       for (const row of inventoryResult.data ?? []) {
@@ -183,6 +289,7 @@ export default async function ReportsPage({
         minimum_stock?: number | null;
       }>).map((product) => ({
         id: product.id,
+        business_unit_id: unitId,
         name: product.name,
         sku: product.sku,
         is_accessory: Boolean(product.is_accessory),
@@ -192,7 +299,10 @@ export default async function ReportsPage({
 
       returnMovements = (returnsResult.data ?? []) as unknown as ReportReturnMovement[];
     }
-  } catch {
+  } catch (error) {
+    console.error("[relatorios] Erro inesperado na leitura dos indicadores", {
+      message: error instanceof Error ? error.message : "Erro desconhecido",
+    });
     readFailure = true;
   }
 
@@ -224,6 +334,7 @@ export default async function ReportsPage({
     products: catalogProducts,
     returnMovements,
     scopedUnitId: unitId,
+    unit: selectedUnit,
     from,
     to,
   });
@@ -231,7 +342,7 @@ export default async function ReportsPage({
   const averageTicket =
     unitSales.totalOperations > 0 ? unitSales.totalSales / unitSales.totalOperations : 0;
 
-  const params = new URLSearchParams({ scope: selectedUnit.id, from, to });
+  const params = new URLSearchParams({ from, to });
 
   return (
     <>
@@ -241,7 +352,7 @@ export default async function ReportsPage({
         action={
           <Link
             href={`/api/relatorios/vendas.csv?${params}`}
-            className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white"
+            className="bg-primary inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white"
           >
             <Download className="h-4 w-4" />
             Exportar CSV
@@ -250,21 +361,7 @@ export default async function ReportsPage({
       />
 
       <Card className="p-5">
-        <form className="grid gap-4 sm:grid-cols-4 sm:items-end">
-          <label className="text-sm font-medium">
-            Ambiente ativo
-            <select
-              name="scope"
-              defaultValue={selectedUnit.id}
-              className="mt-2 h-10 w-full rounded-lg border bg-white px-3"
-            >
-              {reportScope.authorizedUnits.map((unit) => (
-                <option key={unit.id} value={unit.id}>
-                  {unit.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        <form className="grid gap-4 sm:grid-cols-3 sm:items-end">
           <label className="text-sm font-medium">
             De
             <input name="from" type="date" defaultValue={from} className="mt-2 h-10 w-full rounded-lg border bg-white px-3" />
@@ -273,7 +370,9 @@ export default async function ReportsPage({
             Até
             <input name="to" type="date" defaultValue={to} className="mt-2 h-10 w-full rounded-lg border bg-white px-3" />
           </label>
-          <button className="h-10 rounded-lg border bg-white px-4 text-sm font-semibold">Aplicar filtros</button>
+          <button className="h-10 rounded-lg border bg-white px-4 text-sm font-semibold">
+            Aplicar filtros
+          </button>
         </form>
       </Card>
 
@@ -300,9 +399,9 @@ export default async function ReportsPage({
         </Link>
         <Link
           href={
-            selectedUnit.type === "TECHNICAL_ASSISTANCE"
-              ? `/ordens-de-servico?status=FATURADO&from=${from}&to=${to}`
-              : `/vendas?from=${from}&to=${to}`
+            isAssistance
+              ? "/ordens-de-servico?status=FATURADO"
+              : `/pedidos?visualizacao=historico&status=DELIVERED&from=${from}&to=${to}`
           }
           className="block transition hover:opacity-90"
         >
@@ -313,15 +412,17 @@ export default async function ReportsPage({
           />
         </Link>
         <Card className="p-5">
-          <span className="text-primary"><Receipt /></span>
-          <p className="mt-3 text-sm text-muted">Ticket médio</p>
+          <span className="text-primary">
+            <Receipt />
+          </span>
+          <p className="text-muted mt-3 text-sm">Ticket médio</p>
           <p className="mt-1 text-2xl font-bold">{readFailure ? "—" : formatCurrency(averageTicket)}</p>
         </Card>
         <Link href="/estoque" className="block transition hover:opacity-90">
           <Metric
             icon={<PackageMinus />}
             label="Produtos no mínimo ou abaixo"
-            value={String(lowStockCount)}
+            value={readFailure ? "—" : String(lowStockCount)}
           />
         </Link>
       </section>
@@ -335,8 +436,9 @@ export default async function ReportsPage({
             </span>
             <div>
               <h2 className="font-semibold">Acessórios vendidos no balcão</h2>
-              <p className="text-xs text-muted">
-                Vendas presenciais no PDV de {selectedUnit.name} ({from} a {to}). Exclui delivery e materiais de O.S.
+              <p className="text-muted text-xs">
+                Vendas presenciais no PDV de {selectedUnit.name} ({from} a {to}).{" "}
+                {isAssistance ? "Exclui materiais de O.S." : "Exclui pedidos online."}
               </p>
             </div>
           </div>
@@ -366,7 +468,7 @@ export default async function ReportsPage({
                 {counterAccessoriesReport.rows.map((row) => (
                   <tr key={row.productId} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5 font-medium">{row.productName}</td>
-                    <td className="px-5 py-3.5 text-muted">{row.sku}</td>
+                    <td className="text-muted px-5 py-3.5">{row.sku}</td>
                     <td className="px-5 py-3.5 text-right font-semibold">{row.netQuantity} un.</td>
                     <td className="px-5 py-3.5 text-right font-semibold">{formatCurrency(row.netAmount)}</td>
                   </tr>
@@ -400,7 +502,7 @@ export default async function ReportsPage({
             </span>
             <div>
               <h2 className="font-semibold">Ranking de produtos para reposição</h2>
-              <p className="text-xs text-muted">
+              <p className="text-muted text-xs">
                 Ambiente ativo: {selectedUnit.name} ({from} a {to}). Exibe quantidade líquida vendida, saldo atual e estoque mínimo.
               </p>
             </div>
@@ -444,10 +546,10 @@ export default async function ReportsPage({
                         </span>
                       )}
                     </td>
-                    <td className="px-5 py-3.5 text-muted">{row.sku}</td>
+                    <td className="text-muted px-5 py-3.5">{row.sku}</td>
                     <td className="px-5 py-3.5 text-right font-semibold">{row.netQuantity} un.</td>
                     <td className="px-5 py-3.5 text-right">{row.currentStock} un.</td>
-                    <td className="px-5 py-3.5 text-right text-muted">
+                    <td className="text-muted px-5 py-3.5 text-right">
                       {row.minimumStock !== null ? `${row.minimumStock} un.` : "—"}
                     </td>
                     <td className="px-5 py-3.5 text-right font-semibold">{formatCurrency(row.totalAmount)}</td>
@@ -460,7 +562,9 @@ export default async function ReportsPage({
                     Total do ambiente ativo
                   </td>
                   <td className="px-5 py-3 text-right">{replenishmentRankingReport.totalQuantity} un.</td>
-                  <td className="px-5 py-3 text-right" colSpan={2}>—</td>
+                  <td className="px-5 py-3 text-right" colSpan={2}>
+                    —
+                  </td>
                   <td className="px-5 py-3 text-right">{formatCurrency(replenishmentRankingReport.totalAmount)}</td>
                 </tr>
               </tfoot>
@@ -481,7 +585,7 @@ function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; 
   return (
     <Card className="p-5">
       <span className="text-primary">{icon}</span>
-      <p className="mt-3 text-sm text-muted">{label}</p>
+      <p className="text-muted mt-3 text-sm">{label}</p>
       <p className="mt-1 text-2xl font-bold">{value}</p>
     </Card>
   );

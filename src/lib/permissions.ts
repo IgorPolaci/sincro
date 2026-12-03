@@ -10,7 +10,7 @@ export const permissions = [
   "quote.view", "quote.create", "quote.update",
   "sale.view", "sale.create", "sale.cancel",
   "finance.view", "finance.manage", "report.view", "audit.view",
-  "user.manage", "settings.manage", "service_order.view", "service_order.create",
+  "user.manage", "settings.manage", "service_catalog.manage", "service_order.view", "service_order.create",
   "service_order.update", "service_order.bill", "service_order.refund", "delivery.manage",
   "ecommerce.manage", "cash.manage",
 ] as const;

@@ -867,6 +867,7 @@ export type Database = {
           deleted_by: string | null
           document: string | null
           email: string | null
+          external_ref: string | null
           id: string
           legal_name: string | null
           name: string
@@ -888,6 +889,7 @@ export type Database = {
           deleted_by?: string | null
           document?: string | null
           email?: string | null
+          external_ref?: string | null
           id?: string
           legal_name?: string | null
           name: string
@@ -909,6 +911,7 @@ export type Database = {
           deleted_by?: string | null
           document?: string | null
           email?: string | null
+          external_ref?: string | null
           id?: string
           legal_name?: string | null
           name?: string
@@ -3930,6 +3933,7 @@ export type Database = {
           deleted_by: string | null
           document: string | null
           email: string | null
+          external_ref: string | null
           id: string
           legal_name: string | null
           name: string
@@ -3948,6 +3952,7 @@ export type Database = {
           deleted_by?: string | null
           document?: string | null
           email?: string | null
+          external_ref?: string | null
           id?: string
           legal_name?: string | null
           name: string
@@ -3966,6 +3971,7 @@ export type Database = {
           deleted_by?: string | null
           document?: string | null
           email?: string | null
+          external_ref?: string | null
           id?: string
           legal_name?: string | null
           name?: string
@@ -4254,6 +4260,10 @@ export type Database = {
       get_public_order: { Args: { p_code: string }; Returns: Json }
       has_permission: { Args: { requested: string }; Returns: boolean }
       health_check: { Args: never; Returns: boolean }
+      import_customers_batch: {
+        Args: { p_business_unit_id?: string; p_rows: Json }
+        Returns: Json
+      }
       open_cash_session: {
         Args: {
           p_business_unit_id: string
@@ -4286,6 +4296,20 @@ export type Database = {
         }
         Returns: string
       }
+      record_customer_import_job: {
+        Args: {
+          p_already_imported: number
+          p_business_unit_id?: string
+          p_errors?: Json
+          p_inserted: number
+          p_invalid_rows: number
+          p_skipped_document: number
+          p_status?: string
+          p_total_rows: number
+          p_valid_rows: number
+        }
+        Returns: string
+      }
       record_report_export: {
         Args: { p_filters?: Json; p_report: string }
         Returns: string
@@ -4315,6 +4339,13 @@ export type Database = {
         }
         Returns: undefined
       }
+      reorder_service_order_statuses: {
+        Args: {
+          p_business_unit_id: string
+          p_status_ids: string[]
+        }
+        Returns: Database["public"]["Tables"]["service_order_statuses"]["Row"][]
+      }
       reverse_service_order_billing: {
         Args: {
           p_cash_session_id?: string
@@ -4322,6 +4353,15 @@ export type Database = {
           p_service_order_id: string
         }
         Returns: undefined
+      }
+      save_service_order_status: {
+        Args: {
+          p_business_unit_id: string
+          p_color?: string
+          p_name?: string
+          p_status_id?: string
+        }
+        Returns: Database["public"]["Tables"]["service_order_statuses"]["Row"]
       }
       seed_service_order_statuses: {
         Args: { p_business_unit_id: string; p_organization_id: string }
@@ -4345,6 +4385,13 @@ export type Database = {
           p_status_code: string
         }
         Returns: undefined
+      }
+      set_service_order_status_active: {
+        Args: {
+          p_active: boolean
+          p_status_id: string
+        }
+        Returns: Database["public"]["Tables"]["service_order_statuses"]["Row"]
       }
       settle_account_payable: {
         Args: {

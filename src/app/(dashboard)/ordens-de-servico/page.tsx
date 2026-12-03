@@ -1,35 +1,47 @@
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { z } from "zod";
+import { BackButton } from "@/components/shared/back-button";
+import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
-import { EmptyState } from "@/components/shared/empty-state";
-import { SearchBar } from "@/components/shared/search-bar";
-import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { can } from "@/lib/permissions";
+import { createClient } from "@/lib/supabase/server";
 import {
-  ServiceOrdersKanban,
-  type KanbanOrder,
-  type KanbanStatus,
-} from "@/features/service-orders/service-orders-kanban";
+  buildBoardHref,
+  resolveBoardView,
+} from "@/features/service-orders/board-utils";
+import { ColumnSettings } from "@/features/service-orders/column-settings";
+import {
+  fetchKanbanInitialData,
+  fetchServiceOrderStatuses,
+  fetchServiceOrdersListPage,
+} from "@/features/service-orders/queries";
+import { ServiceOrdersKanban } from "@/features/service-orders/service-orders-kanban";
+import { ServiceOrdersList } from "@/features/service-orders/service-orders-list";
+import { ViewToggle } from "@/features/service-orders/view-toggle";
 
-export const metadata = { title: "Ordens de serviço — Quadro Kanban" };
+export const metadata = { title: "Ordens de serviço" };
 
 export default async function ServiceOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; view?: string; page?: string }>;
 }) {
-  const [{ q: rawQuery = "", status: rawStatus }, supabase, { current }] = await Promise.all([
-    searchParams,
-    createClient(),
-    getBusinessUnitContext(),
-  ]);
+  const [
+    { q: rawQuery = "", status: rawStatus = "", view: rawView, page: rawPage },
+    supabase,
+    { current },
+  ] = await Promise.all([searchParams, createClient(), getBusinessUnitContext()]);
 
-  if (current?.type !== "TECHNICAL_ASSISTANCE")
+  if (current?.type !== "TECHNICAL_ASSISTANCE") {
     return (
       <>
-        <PageHeader title="Ordens de serviço" description="Operação exclusiva da Assistência Técnica." />
+        <PageHeader
+          title="Ordens de serviço"
+          description="Operação exclusiva da Assistência Técnica."
+        />
         <Card className="p-10">
           <EmptyState
             title="Selecione Assistência Técnica"
@@ -38,118 +50,141 @@ export default async function ServiceOrdersPage({
         </Card>
       </>
     );
-
-  const q = z.string().trim().max(80).catch("").parse(rawQuery);
-  const activeStatusFilter = rawStatus?.trim() || undefined;
-
-  // 1. Fetch statuses for this assistance unit in operational order
-  const { data: statusesData } = await supabase
-    .from("service_order_statuses")
-    .select("id,code,name,color,position,is_final")
-    .eq("business_unit_id", current.id)
-    .eq("active", true)
-    .order("position", { ascending: true });
-
-  const statuses: KanbanStatus[] = (statusesData ?? []).map((s) => ({
-    id: s.id,
-    code: s.code,
-    name: s.name,
-    color: s.color,
-    position: s.position,
-    is_final: s.is_final,
-  }));
-
-  // 2. Fetch service orders for the active unit
-  let query = supabase
-    .from("service_orders")
-    .select(
-      "id,number,equipment_name,imei,total,created_at,status_id,customers(name,document),service_order_statuses!inner(id,code,name,color)",
-    )
-    .eq("business_unit_id", current.id)
-    .order("created_at", { ascending: false })
-    .limit(200);
-
-  if (q) {
-    const term = q.replace(/[,%()]/g, "");
-    const { data: matchingCustomers } = await supabase
-      .from("customers")
-      .select("id")
-      .eq("business_unit_id", current.id)
-      .or(`name.ilike.%${term}%,document.ilike.%${term}%`)
-      .is("deleted_at", null)
-      .limit(100);
-
-    const customerFilter = matchingCustomers?.length
-      ? `,customer_id.in.(${matchingCustomers.map((customer) => customer.id).join(",")})`
-      : "";
-    query = query.or(`number.ilike.%${term}%,equipment_name.ilike.%${term}%,imei.ilike.%${term}%${customerFilter}`);
   }
 
-  const { data: ordersData } = await query;
+  const q = z.string().trim().max(120).catch("").parse(rawQuery);
+  const activeStatusFilter = rawStatus.trim() || undefined;
+  const hasExplicitViewParam = rawView === "kanban" || rawView === "list";
+  const currentView = resolveBoardView(rawView);
+  const page = Math.max(1, Number.parseInt(rawPage ?? "1", 10) || 1);
 
-  // 3. Fetch status history to determine when each order entered its current status
-  const orderIds = (ordersData ?? []).map((o) => o.id);
-  const statusEnteredMap = new Map<string, string>();
+  const [{ activeStatuses, hiddenStatuses }, canManageColumns] = await Promise.all([
+    fetchServiceOrderStatuses(supabase, current.id),
+    can({ businessUnitId: current.id }, "service_catalog.manage"),
+  ]);
 
-  if (orderIds.length > 0) {
-    const { data: historyData } = await supabase
-      .from("service_order_status_history")
-      .select("service_order_id,to_status_id,created_at")
-      .in("service_order_id", orderIds)
-      .order("created_at", { ascending: false });
+  const listData =
+    currentView === "list"
+      ? await fetchServiceOrdersListPage(supabase, current.id, {
+          page,
+          q,
+          statusCode: activeStatusFilter,
+        })
+      : null;
 
-    for (const h of historyData ?? []) {
-      if (!statusEnteredMap.has(h.service_order_id)) {
-        statusEnteredMap.set(h.service_order_id, h.created_at);
-      }
-    }
-  }
-
-  const kanbanOrders: KanbanOrder[] = (ordersData ?? []).map((row) => {
-    const statusObj = row.service_order_statuses as unknown as { id: string; code: string; name: string; color: string };
-    const cust = row.customers as unknown as { name: string; document: string | null } | null;
-    const enteredAt = statusEnteredMap.get(row.id) ?? row.created_at;
-
-    return {
-      id: row.id,
-      number: row.number,
-      equipment_name: row.equipment_name,
-      imei: row.imei,
-      total: row.total,
-      created_at: row.created_at,
-      status_id: statusObj?.id ?? row.status_id,
-      status_code: statusObj?.code ?? "ORCAMENTO_PENDENTE",
-      status_entered_at: enteredAt,
-      customer_name: cust?.name ?? "Sem cliente vinculado",
-      customer_document: cust?.document ?? null,
-    };
-  });
+  const kanbanData =
+    currentView === "kanban"
+      ? await fetchKanbanInitialData(supabase, current.id, activeStatuses, q)
+      : null;
 
   return (
     <>
-      <PageHeader
-        title="Ordens de serviço"
-        description="Quadro operacional Kanban: acompanhe diagnósticos, orçamentos, faturamento e retirada."
-        action={
-          <Link
-            href="/ordens-de-servico/nova"
-            className="bg-primary inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white"
+      {/* Cabeçalho compacto */}
+      <div className="flex shrink-0 flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <BackButton />
+            <div className="min-w-0">
+              <h1 className="text-foreground truncate text-xl font-bold tracking-tight">
+                Ordens de serviço
+              </h1>
+              <p className="text-muted hidden truncate text-xs sm:block">
+                Acompanhe diagnósticos, orçamentos, faturamento e retirada na Assistência Técnica.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <ViewToggle
+              currentView={currentView}
+              hasExplicitViewParam={hasExplicitViewParam}
+              q={q}
+              status={activeStatusFilter}
+            />
+            {canManageColumns && (
+              <ColumnSettings
+                activeStatuses={activeStatuses}
+                hiddenStatuses={hiddenStatuses}
+              />
+            )}
+            <Link
+              href="/ordens-de-servico/nova"
+              className="bg-primary hover:bg-primary-dark inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Nova O.S.
+            </Link>
+          </div>
+        </div>
+
+        {/* Barra de busca e filtro preservando visualização */}
+        <form
+          method="GET"
+          action="/ordens-de-servico"
+          className="flex flex-wrap items-center gap-2"
+        >
+          <input type="hidden" name="view" value={currentView} />
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="text-muted pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2" />
+            <input
+              type="search"
+              name="q"
+              defaultValue={q}
+              placeholder="Buscar por número, equipamento, IMEI, cliente ou CPF/CNPJ..."
+              className="border-border bg-card text-foreground focus:border-primary h-9 w-full rounded-lg border pr-3 pl-8 text-xs outline-none"
+            />
+          </div>
+
+          <select
+            name="status"
+            defaultValue={activeStatusFilter ?? ""}
+            aria-label="Filtrar por status"
+            className="border-border bg-card text-foreground focus:border-primary h-9 min-w-[180px] rounded-lg border px-2.5 text-xs outline-none"
           >
-            <Plus className="h-4 w-4" />
-            Nova O.S.
-          </Link>
-        }
-      />
-      <div className="space-y-4">
-        <Card className="p-4">
-          <SearchBar placeholder="Buscar por número da O.S., IMEI, cliente ou CPF" defaultValue={q} />
-        </Card>
+            <option value="">Todos os status</option>
+            {activeStatuses.map((status) => (
+              <option key={status.id} value={status.code}>
+                {status.name}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="submit"
+            className="border-border bg-surface-elevated text-foreground hover:bg-accent h-9 rounded-lg border px-3 text-xs font-semibold transition-colors"
+          >
+            Filtrar
+          </button>
+
+          {(q || activeStatusFilter) && (
+            <Link
+              href={buildBoardHref({ view: currentView })}
+              className="text-muted hover:text-foreground inline-flex h-9 items-center px-2 text-xs font-medium"
+            >
+              Limpar
+            </Link>
+          )}
+        </form>
+      </div>
+
+      {currentView === "list" && listData ? (
+        <ServiceOrdersList
+          orders={listData.orders}
+          statuses={activeStatuses}
+          total={listData.total}
+          page={listData.page}
+          q={q}
+          statusFilter={activeStatusFilter}
+        />
+      ) : (
         <ServiceOrdersKanban
-          statuses={statuses}
-          initialOrders={kanbanOrders}
+          statuses={activeStatuses}
+          initialOrders={kanbanData?.orders ?? []}
+          initialTotalByStatus={kanbanData?.totalByStatus ?? {}}
+          q={q}
           activeStatusFilter={activeStatusFilter}
         />
-      </div>
+      )}
     </>
   );
 }
