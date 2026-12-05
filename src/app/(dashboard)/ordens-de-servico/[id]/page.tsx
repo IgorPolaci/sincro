@@ -19,7 +19,7 @@ import {
 } from "@/features/service-orders/operations-forms";
 import { ServiceOrderDocumentForm } from "@/features/service-orders/document-form";
 import { ServiceOrderBillingForm, ServiceOrderRefundForm } from "@/features/service-orders/billing-form";
-import { can } from "@/lib/permissions";
+import { getMyPermissionSet, requireAccess } from "@/lib/access";
 
 type Status = { id: string; code: string; name: string; color: string };
 type History = {
@@ -74,7 +74,8 @@ export default async function ServiceOrderDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ mode?: string }>;
 }) {
-  const [{ id }, { mode }] = await Promise.all([params, searchParams]);
+  await requireAccess("service_order.view");
+  const [{ id }, { mode }, permSet] = await Promise.all([params, searchParams, getMyPermissionSet()]);
   const supabase = await createClient();
   const { data: order } = await supabase
     .from("service_orders")
@@ -170,7 +171,9 @@ export default async function ServiceOrderDetailPage({
   const statusName = (statusId: string | null) => statusRows.find((status) => status.id === statusId)?.name ?? "Início";
   const whatsapp = (customer.whatsapp || customer.phone || "").replace(/\D/g, "");
   const remaining = Number(order.total) - Number(order.advance_amount);
-  const canUpdate = await can({ businessUnitId: order.business_unit_id }, "service_order.update");
+  const canUpdate = permSet.has("service_order.update");
+  const canBill = permSet.has("finance.manage");
+  const canRefund = canBill && permSet.has("service_order.cancel");
   const editing = mode === "edit" && canUpdate;
   const itemChangesAllowed = editing && !["FATURADO", "FECHADO", "CANCELADO", "ESTORNADO"].includes(currentStatus.code);
   const selectableStatuses = statusRows.filter(
@@ -219,7 +222,7 @@ export default async function ServiceOrderDetailPage({
           ["Serviços", "servicos"],
           ["Peças", "pecas"],
           ["Laudo técnico", "laudo"],
-          ["Saída / Faturamento", "faturamento"],
+          ...(canBill ? ([["Saída / Faturamento", "faturamento"]] as const) : []),
           ["Anotações internas", "anotacoes"],
         ].map(([label, anchor]) => (
           <a
@@ -418,18 +421,20 @@ export default async function ServiceOrderDetailPage({
                   statuses={selectableStatuses}
                   currentCode={currentStatus.code}
                 />
-                <p className="text-muted mt-4 text-xs">
-                  O faturamento possui fluxo próprio para manter estoque, pagamentos, caixa e financeiro na mesma
-                  transação.
-                </p>
+                {canBill && (
+                  <p className="text-muted mt-4 text-xs">
+                    O faturamento possui fluxo próprio para manter estoque, pagamentos, caixa e financeiro na mesma
+                    transação.
+                  </p>
+                )}
               </Card>
-              {itemChangesAllowed && (
+              {itemChangesAllowed && canBill && (
                 <Card className="p-6">
                   <h2 className="mb-4 font-semibold">Faturamento</h2>
                   <ServiceOrderBillingForm serviceOrderId={id} amount={remaining} />
                 </Card>
               )}
-              {currentStatus.code === "FATURADO" && (
+              {currentStatus.code === "FATURADO" && canRefund && (
                 <Card className="p-6">
                   <h2 className="mb-4 font-semibold">Estorno</h2>
                   <ServiceOrderRefundForm serviceOrderId={id} />
@@ -437,13 +442,15 @@ export default async function ServiceOrderDetailPage({
               )}
             </>
           ) : (
-            <Card className="p-6">
-              <h2 className="font-semibold">Saída e faturamento</h2>
-              <p className="text-muted mt-3 text-sm">Status atual</p>
-              <p className="font-semibold">{currentStatus.name}</p>
-              <p className="text-muted mt-3 text-sm">Valor restante</p>
-              <p className="text-xl font-bold">{formatCurrency(remaining)}</p>
-            </Card>
+            canBill && (
+              <Card className="p-6">
+                <h2 className="font-semibold">Saída e faturamento</h2>
+                <p className="text-muted mt-3 text-sm">Status atual</p>
+                <p className="font-semibold">{currentStatus.name}</p>
+                <p className="text-muted mt-3 text-sm">Valor restante</p>
+                <p className="text-xl font-bold">{formatCurrency(remaining)}</p>
+              </Card>
+            )
           )}
           <Card className="p-6">
             <h2 className="mb-4 font-semibold">Documentos</h2>

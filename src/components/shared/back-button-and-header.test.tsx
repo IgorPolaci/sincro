@@ -20,6 +20,7 @@ import { AppHeader } from "@/components/layouts/app-header";
 import { BackButton } from "./back-button";
 import { PageHeader } from "./page-header";
 import type { BusinessUnit } from "@/lib/business-units";
+import { ROLE_DEFAULT_PERMISSIONS } from "@/lib/permission-catalog";
 
 const techUnit: BusinessUnit = {
   id: "unit-tech",
@@ -40,7 +41,14 @@ afterEach(() => {
 
 describe("AppHeader dropdowns e navegação de volta", () => {
   it("fecha o menu do header ao selecionar uma opção, ao trocar de menu ou ao clicar fora", () => {
-    render(<AppHeader name="Igor Polaci" organization="MH Informática e Celulares" currentUnit={techUnit} />);
+    render(
+      <AppHeader
+        name="Igor Polaci"
+        organization="MH Informática e Celulares"
+        currentUnit={techUnit}
+        permissions={ROLE_DEFAULT_PERMISSIONS.ADMIN}
+      />,
+    );
 
     const atendimentoBtn = screen.getByRole("button", { name: /Atendimento/i });
     fireEvent.click(atendimentoBtn);
@@ -79,5 +87,41 @@ describe("AppHeader dropdowns e navegação de volta", () => {
     expect(mockPush).toHaveBeenCalledWith("/clientes");
 
     Object.defineProperty(window.history, "length", { configurable: true, value: originalHistoryLength });
+  });
+
+  it("oculta grupos vazios, Gestão e Configurações para ATENDENTE e TECNICO mantendo Início", () => {
+    const { rerender } = render(
+      <AppHeader
+        name="Atendente Teste"
+        organization="MH Informática e Celulares"
+        currentUnit={techUnit}
+        permissions={ROLE_DEFAULT_PERMISSIONS.ATENDENTE}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: /Início/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Atendimento/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Operação/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Gestão/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Config\./i })).not.toBeInTheDocument();
+
+    rerender(
+      <AppHeader
+        name="Técnico Teste"
+        organization="MH Informática e Celulares"
+        currentUnit={techUnit}
+        permissions={ROLE_DEFAULT_PERMISSIONS.TECNICO}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Atendimento/i }));
+    expect(screen.getByRole("menuitem", { name: /Ordens de serviço/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Nova O\.S\./i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Gestão/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Config\./i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Abrir menu/i }));
+    expect(screen.queryByText(/^Gestão$/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Configurações/i })).not.toBeInTheDocument();
   });
 });

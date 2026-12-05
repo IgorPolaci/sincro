@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -29,6 +30,7 @@ export default async function ServiceOrdersPage({
 }: {
   searchParams: Promise<{ q?: string; status?: string; view?: string; page?: string }>;
 }) {
+  await requireAccess("service_order.view");
   const [
     { q: rawQuery = "", status: rawStatus = "", view: rawView, page: rawPage },
     supabase,

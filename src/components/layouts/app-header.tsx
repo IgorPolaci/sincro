@@ -26,94 +26,50 @@ import {
 import { logout } from "@/features/auth/actions";
 import { BRAND_NAME } from "@/lib/brand";
 import type { BusinessUnit } from "@/lib/business-units";
+import type { Permission } from "@/lib/permission-catalog";
+import {
+  ASSISTANCE_MENU,
+  DELIVERY_MENU,
+  HEADER_SETTINGS_HREF,
+  canAccessRoute,
+  filterMenuGroups,
+  type MenuGroupDef,
+  type MenuIconName,
+} from "@/lib/route-access";
 import { cn } from "@/lib/utils";
 
-type NavItem = { href: string; label: string; icon: typeof Home; description?: string };
-type NavGroup = { label: string; icon: typeof Home; items: NavItem[] };
-
-const assistanceGroups: NavGroup[] = [
-  {
-    label: "Atendimento",
-    icon: Headphones,
-    items: [
-      {
-        href: "/ordens-de-servico",
-        label: "Ordens de serviço",
-        icon: Wrench,
-        description: "Entrada, execução e retirada",
-      },
-      {
-        href: "/ordens-de-servico/nova",
-        label: "Nova O.S.",
-        icon: ClipboardList,
-        description: "Abrir atendimento técnico",
-      },
-      { href: "/clientes", label: "Clientes", icon: Users, description: "Clientes da assistência" },
-    ],
-  },
-  {
-    label: "Operação",
-    icon: Warehouse,
-    items: [
-      { href: "/produtos", label: "Peças e produtos", icon: Package },
-      { href: "/estoque", label: "Estoque", icon: Warehouse },
-      { href: "/vendas", label: "Venda no balcão", icon: ShoppingCart },
-    ],
-  },
-  {
-    label: "Gestão",
-    icon: BarChart3,
-    items: [
-      { href: "/relatorios", label: "Relatórios", icon: BarChart3 },
-      { href: "/auditoria", label: "Auditoria", icon: ShieldCheck },
-    ],
-  },
-];
-const deliveryGroups: NavGroup[] = [
-  {
-    label: "Pedidos",
-    icon: ClipboardList,
-    items: [
-      { href: "/pedidos", label: "Gestão de pedidos", icon: ClipboardList, description: "Funil e histórico de vendas" },
-      { href: "/vendas", label: "Venda no balcão", icon: ShoppingCart, description: "PDV presencial da loja" },
-      { href: "/clientes", label: "Clientes", icon: Users, description: "Clientes da loja" },
-    ],
-  },
-  {
-    label: "Loja online",
-    icon: Store,
-    items: [
-      { href: "/ecommerce", label: "E-commerce", icon: Store },
-      { href: "/ecommerce/produtos", label: "Catálogo online", icon: Package },
-      { href: "/produtos", label: "Cadastro de produtos", icon: Package },
-      { href: "/delivery/configuracoes", label: "Entrega e cupons", icon: Settings },
-    ],
-  },
-  {
-    label: "Gestão",
-    icon: BarChart3,
-    items: [
-      { href: "/estoque", label: "Estoque", icon: Warehouse },
-      { href: "/relatorios", label: "Relatórios", icon: BarChart3 },
-      { href: "/auditoria", label: "Auditoria", icon: ShieldCheck },
-    ],
-  },
-];
+const ICONS: Record<MenuIconName, typeof Home> = {
+  Headphones,
+  Wrench,
+  ClipboardList,
+  Users,
+  Warehouse,
+  Package,
+  ShoppingCart,
+  BarChart3,
+  ShieldCheck,
+  Store,
+  Settings,
+};
 
 export function AppHeader({
   name,
   organization,
   currentUnit,
+  permissions,
 }: {
   name: string;
   organization: string;
   currentUnit: BusinessUnit | null;
+  permissions: readonly Permission[];
 }) {
   const path = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const headerRef = useRef<HTMLElement>(null);
-  const groups = currentUnit?.type === "STORE_DELIVERY" ? deliveryGroups : assistanceGroups;
+  const rawGroups = currentUnit?.type === "STORE_DELIVERY" ? DELIVERY_MENU : ASSISTANCE_MENU;
+  const groups = filterMenuGroups(rawGroups, permissions);
+  const showSettings = canAccessRoute(HEADER_SETTINGS_HREF, permissions);
 
   useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
@@ -166,14 +122,18 @@ export function AppHeader({
           ))}
         </nav>
         <div className="ml-auto hidden h-full items-center gap-2 lg:flex">
-          <TopLink
-            href="/configuracoes"
-            label="Config."
-            icon={Settings}
-            active={path.startsWith("/configuracoes")}
-            onSelect={closeMenu}
-          />
-          <span className="mx-1 h-6 w-px bg-white/10" />
+          {showSettings && (
+            <>
+              <TopLink
+                href={HEADER_SETTINGS_HREF}
+                label="Config."
+                icon={Settings}
+                active={path.startsWith("/configuracoes")}
+                onSelect={closeMenu}
+              />
+              <span className="mx-1 h-6 w-px bg-white/10" />
+            </>
+          )}
           <div className="relative h-full">
             <button
               type="button"
@@ -232,17 +192,25 @@ export function AppHeader({
             <div key={group.label} className="mt-4">
               <p className="px-3 pb-2 text-[10px] font-bold tracking-[.18em] text-slate-600 uppercase">{group.label}</p>
               {group.items.map((item) => (
-                <MobileLink key={item.href} {...item} close={() => setMobileOpen(false)} />
+                <MobileLink
+                  key={item.href}
+                  href={item.href}
+                  label={item.label}
+                  icon={ICONS[item.icon]}
+                  close={() => setMobileOpen(false)}
+                />
               ))}
             </div>
           ))}
           <div className="mt-4 border-t border-white/8 pt-3">
-            <MobileLink
-              href="/configuracoes"
-              label="Configurações"
-              icon={Settings}
-              close={() => setMobileOpen(false)}
-            />
+            {showSettings && (
+              <MobileLink
+                href={HEADER_SETTINGS_HREF}
+                label="Configurações"
+                icon={Settings}
+                close={() => setMobileOpen(false)}
+              />
+            )}
             <MobileLink
               href="/selecionar-negocio"
               label="Trocar negócio"
@@ -282,6 +250,7 @@ function TopLink({
     </Link>
   );
 }
+
 function NavDropdown({
   group,
   path,
@@ -289,14 +258,14 @@ function NavDropdown({
   onToggle,
   onClose,
 }: {
-  group: NavGroup;
+  group: MenuGroupDef;
   path: string;
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
 }) {
   const active = group.items.some((item) => path === item.href || path.startsWith(`${item.href}/`));
-  const Icon = group.icon;
+  const Icon = ICONS[group.icon];
   return (
     <div className="relative h-full">
       <button
@@ -313,7 +282,7 @@ function NavDropdown({
       {open && (
         <div className="app-dropdown left-0 w-72" role="menu">
           {group.items.map((item) => {
-            const ItemIcon = item.icon;
+            const ItemIcon = ICONS[item.icon];
             return (
               <Link key={item.href} href={item.href} onClick={onClose} className="app-dropdown-item" role="menuitem">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/5 text-slate-400">
@@ -331,6 +300,7 @@ function NavDropdown({
     </div>
   );
 }
+
 function MobileLink({
   href,
   label,

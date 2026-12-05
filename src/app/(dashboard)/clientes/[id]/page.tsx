@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext, type BusinessUnit } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -72,6 +73,7 @@ type PageProps = {
 };
 
 export default async function CustomerDetail({ params, searchParams }: PageProps) {
+  await requireAccess("customer.view");
   const [{ id }, query, { current }] = await Promise.all([params, searchParams, getBusinessUnitContext()]);
   if (query.aba === "financeiro") notFound();
   if (!current) notFound();

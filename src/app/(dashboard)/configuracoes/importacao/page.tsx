@@ -3,31 +3,17 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { Card } from "@/components/ui/card";
 import { CustomerImportWizard } from "@/features/imports/customer-import-wizard";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { can } from "@/lib/permissions";
+import { requireAccess } from "@/lib/access";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Importação de clientes" };
 
 export default async function ImportPage() {
-  const [allowed, { current }, supabase] = await Promise.all([
-    can({}, "settings.manage"),
+  await requireAccess("settings.manage");
+  const [{ current }, supabase] = await Promise.all([
     getBusinessUnitContext(),
     createClient(),
   ]);
-
-  if (!allowed) {
-    return (
-      <>
-        <PageHeader title="Importação" description="Entrada controlada de clientes por arquivo CSV." />
-        <Card className="p-8">
-          <EmptyState
-            title="Acesso restrito"
-            description="Somente usuários com permissão de gerenciamento de configurações podem importar clientes."
-          />
-        </Card>
-      </>
-    );
-  }
 
   if (!current) {
     return (

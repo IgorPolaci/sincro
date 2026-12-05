@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { PageHeader } from "@/components/shared/page-header";
 import { SearchBar } from "@/components/shared/search-bar";
 import { Pagination } from "@/components/shared/pagination";
@@ -16,6 +17,7 @@ export default async function ProductsPage({
 }: {
   searchParams: Promise<{ q?: string; page?: string }>;
 }) {
+  await requireAccess("product.view");
   const [{ q = "", page = "1" }, supabase, { current }] = await Promise.all([
     searchParams,
     createClient(),

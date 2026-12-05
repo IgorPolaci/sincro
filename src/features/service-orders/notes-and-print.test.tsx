@@ -48,6 +48,15 @@ vi.mock("@/lib/permissions", () => ({
   can: mockCan,
 }));
 
+vi.mock("@/lib/access", () => ({
+  requireAccess: vi.fn().mockResolvedValue(undefined),
+  requireAdminAccess: vi.fn().mockResolvedValue(undefined),
+  isOrgAdmin: vi.fn().mockResolvedValue(true),
+  getMyPermissions: vi.fn().mockResolvedValue([]),
+  getMyPermissionSet: vi.fn().mockResolvedValue(new Set()),
+  hasAccess: vi.fn().mockResolvedValue(true),
+}));
+
 vi.mock("@/lib/auth", () => ({
   requireProfile: mockRequireProfile,
 }));

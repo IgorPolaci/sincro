@@ -23,6 +23,7 @@ import {
   type ReportServiceOrderStatusHistory,
 } from "@/features/reports/calculate";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { createClient } from "@/lib/supabase/server";
 import { formatCurrency } from "@/lib/utils";
 
@@ -49,6 +50,7 @@ export default async function ReportsPage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+  await requireAccess("report.view");
   const raw = await searchParams;
   const now = new Date();
   const todayLocal = getLocalDateString(now);

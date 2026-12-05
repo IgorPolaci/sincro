@@ -10,6 +10,7 @@ import { OrderHistory, type OrderHistoryFilters, type OrderHistoryRow } from "@/
 import { NewOrderNotifier } from "@/features/delivery/new-order-notifier";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 type OrderItem = {
@@ -69,6 +70,7 @@ type PageProps = {
 };
 
 export default async function OrdersPage({ searchParams }: PageProps) {
+  await requireAccess("delivery.view");
   const raw = await searchParams;
   const parsed = historySchema.safeParse({
     visualizacao: first(raw.visualizacao) ?? "funil",

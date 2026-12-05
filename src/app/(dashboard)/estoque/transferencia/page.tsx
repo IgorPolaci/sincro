@@ -4,8 +4,10 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { TransferForm } from "@/features/inventory/transfer-form";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 
 export default async function InventoryTransferPage() {
+  await requireAccess("inventory.adjust");
   const [supabase, { current, units }] = await Promise.all([createClient(), getBusinessUnitContext()]);
 
   const { data } = current

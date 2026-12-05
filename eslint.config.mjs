@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "dist/**",
     ".vinext/**",
     ".wrangler/**",
+    "supabase/functions/**",
     "next-env.d.ts",
   ]),
 ]);

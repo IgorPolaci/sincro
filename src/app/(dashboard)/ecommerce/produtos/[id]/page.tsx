@@ -12,6 +12,7 @@ import {
 } from "@/features/ecommerce/management-forms";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { formatCurrency } from "@/lib/utils";
 
 type Option = { id: string; name: string; price_delta: number | string; active: boolean };
@@ -31,6 +32,7 @@ type ImageRow = {
   removed_at: string | null;
 };
 export default async function EcommerceProductPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireAccess("delivery.manage");
   const { id } = await params;
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";

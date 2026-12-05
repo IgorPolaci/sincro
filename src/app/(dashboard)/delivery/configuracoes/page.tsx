@@ -12,9 +12,11 @@ import {
 } from "@/features/delivery/settings-forms";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { formatCurrency } from "@/lib/utils";
 
 export default async function DeliverySettingsPage() {
+  await requireAccess("delivery.manage");
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   if (current?.type !== "STORE_DELIVERY")
     return (

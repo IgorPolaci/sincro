@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { ModulePlaceholder } from "@/components/shared/module-placeholder";
 import { Card } from "@/components/ui/card";
+import { requireAccess } from "@/lib/access";
+import { getRequiredPermissionForRoute } from "@/lib/route-access";
 
 const allowed: Record<string, string[]> = { orcamentos: ["novo"], vendas: ["nova"] };
 
@@ -11,6 +13,10 @@ export default async function SubsectionPage({
 }) {
   const { section, subsection } = await params;
   if (!allowed[section]?.includes(subsection)) notFound();
+  const requirement = getRequiredPermissionForRoute(`/${section}/${subsection}`);
+  if (requirement) {
+    await requireAccess(requirement);
+  }
   const title =
     subsection === "novo" || subsection === "nova"
       ? `Novo ${section === "vendas" ? "pedido" : "orçamento"}`

@@ -1,21 +1,31 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
+import {
+  ADMIN_ONLY_PERMISSIONS,
+  ROLE_DEFAULT_PERMISSIONS,
+  ROLE_LABELS,
+  SYSTEM_ROLE_CODES,
+  computeEffectivePermissions,
+  isPermission,
+  permissions,
+  type Permission,
+  type PermissionOverrideInput,
+  type SystemRoleCode,
+} from "@/lib/permission-catalog";
 
-/** Permissões usadas pela aplicação. O banco continua sendo a fonte de verdade via RLS/RPC. */
-export const permissions = [
-  "customer.view", "customer.create", "customer.update", "customer.delete",
-  "product.view", "product.create", "product.update", "product.delete", "product.view_cost",
-  "inventory.view", "inventory.entry", "inventory.adjust", "inventory.transfer",
-  "quote.view", "quote.create", "quote.update",
-  "sale.view", "sale.create", "sale.cancel",
-  "finance.view", "finance.manage", "report.view", "audit.view",
-  "user.manage", "settings.manage", "service_catalog.manage", "service_order.view", "service_order.create",
-  "service_order.update", "service_order.bill", "service_order.refund", "delivery.manage",
-  "ecommerce.manage", "cash.manage",
-] as const;
-
-export type Permission = (typeof permissions)[number];
+export {
+  ADMIN_ONLY_PERMISSIONS,
+  ROLE_DEFAULT_PERMISSIONS,
+  ROLE_LABELS,
+  SYSTEM_ROLE_CODES,
+  computeEffectivePermissions,
+  isPermission,
+  permissions,
+  type Permission,
+  type PermissionOverrideInput,
+  type SystemRoleCode,
+};
 
 export type PermissionContext = { organizationId?: string | null; businessUnitId?: string | null };
 

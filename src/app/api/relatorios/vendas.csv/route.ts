@@ -8,6 +8,7 @@ import {
   type ReportServiceOrderStatusHistory,
 } from "@/features/reports/calculate";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { hasAccess } from "@/lib/access";
 import { createClient } from "@/lib/supabase/server";
 
 const schema = z
@@ -38,6 +39,10 @@ function logCsvQueryError(
 }
 
 export async function GET(request: Request) {
+  if (!(await hasAccess("report.view"))) {
+    return new Response("Acesso negado", { status: 403 });
+  }
+
   const parsed = schema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!parsed.success) return new Response("Filtros inválidos", { status: 400 });
 

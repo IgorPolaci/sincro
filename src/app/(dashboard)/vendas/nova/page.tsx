@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { PageHeader } from "@/components/shared/page-header";
 import { SaleForm } from "@/features/sales/sale-form";
 
@@ -8,6 +9,7 @@ type ProductRow = { id: string; name: string; sku: string | null; barcode: strin
 export const metadata = { title: "Nova venda" };
 
 export default async function NewSalePage() {
+  await requireAccess("sale.create");
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";
   const [{ data: productRows }, { data: inventory }, { data: customers }] = await Promise.all([

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +41,7 @@ const paymentLabels: Record<string, string> = {
 };
 
 export default async function SaleDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireAccess("sale.view");
   const { id } = await params;
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";

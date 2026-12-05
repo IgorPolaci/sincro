@@ -17,8 +17,8 @@ Variáveis estão documentadas em `.env.example`. Configure secrets diretamente 
   - Limite de tamanho do bundle: 3 MB após compressão gzip (o bundle atual do Sincro compilado pelo `vinext` possui ~2.493 KiB brutos / **~674 KiB gzip**, ocupando ~22% do limite gratuito).
   - Recursos pagos da Cloudflare (**não utilizados** neste piloto): Cloudflare Images, R2, Durable Objects, D1, Hyperdrive e KV.
 - **Supabase Free**:
-  - PostgreSQL com RLS e funções RPC transacionais, Supabase Auth e Supabase Storage (`storefront-assets` público e `service-order-photos` privado com URLs assinadas).
-  - Nenhuma chave `SUPABASE_SERVICE_ROLE_KEY` é usada pela aplicação web ou pelo Worker.
+  - PostgreSQL com RLS e funções RPC transacionais, Supabase Auth, Edge Functions (`admin-users` para gestão de usuários no Auth com `verify_jwt = true`) e Supabase Storage (`storefront-assets` público e `service-order-photos` privado com URLs assinadas).
+  - Nenhuma chave `SUPABASE_SERVICE_ROLE_KEY` é usada pela aplicação web ou pelo Worker (ela permanece exclusivamente no ambiente de Edge Functions do Supabase).
 
 ### 2. Compatibilidade Next.js 16.3.8 + `vinext`
 
@@ -63,12 +63,14 @@ Para rodar localmente no runtime do Workers (`npm run start:vinext`):
    npx wrangler login
    ```
 2. **Garantir o subdomínio `workers.dev`** na conta Cloudflare (Workers & Pages → Overview → configurar subdomínio, caso ainda não exista).
-3. **Aplicar as migrations no projeto Supabase Free**:
+3. **Aplicar as migrations e publicar a Edge Function no projeto Supabase**:
    ```bash
    npx supabase link --project-ref <project-ref>
    npx supabase db push --remote
    npx supabase migration list --remote
+   npx supabase functions deploy admin-users
    ```
+   *(As variáveis `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` já são injetadas automaticamente no runtime da Edge Function pelo Supabase — nunca as configure no Next.js, no `.env` do app nem nos secrets do Cloudflare Worker.)*
 4. **Gerar o build de produção para Workers** com as variáveis públicas de produção definidas no ambiente (ou em `.env.production.local`, nunca commitado):
    ```bash
    npm run build:vinext

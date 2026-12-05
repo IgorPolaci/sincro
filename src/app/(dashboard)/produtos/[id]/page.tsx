@@ -1,12 +1,14 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
 import { ProductAccessoryToggle } from "@/features/products/product-accessory-toggle";
 import { formatCurrency } from "@/lib/utils";
 
 export default async function ProductDetail({ params }: { params: Promise<{ id: string }> }) {
+  await requireAccess("product.view");
   const [{ id }, { current }, supabase] = await Promise.all([
     params,
     getBusinessUnitContext(),

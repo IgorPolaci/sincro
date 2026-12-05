@@ -46,6 +46,17 @@ vi.mock("@/lib/permissions", () => ({
   can: mockCan,
 }));
 
+vi.mock("@/lib/access", () => ({
+  requireAccess: vi.fn().mockResolvedValue(undefined),
+  requireAdminAccess: vi.fn().mockResolvedValue(undefined),
+  isOrgAdmin: vi.fn().mockResolvedValue(true),
+  getMyPermissions: vi.fn().mockResolvedValue([]),
+  getMyPermissionSet: vi.fn().mockResolvedValue(new Set()),
+  hasAccess: vi.fn().mockResolvedValue(true),
+}));
+
+import { ROLE_DEFAULT_PERMISSIONS } from "@/lib/permission-catalog";
+
 vi.mock("@/features/auth/actions", () => ({
   logout: vi.fn(),
 }));
@@ -229,8 +240,8 @@ describe("PDV: venda com e sem cliente, cancelamento com reversão e remoção d
   });
 
   it("bloqueia acesso direto por URL a /financeiro e /financeiro/fluxo-de-caixa e remove links dos menus em ambas as unidades", async () => {
-    expect(() => FinancePage()).toThrow("NEXT_NOT_FOUND");
-    expect(() => CashFlowPage()).toThrow("NEXT_NOT_FOUND");
+    await expect(FinancePage()).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(CashFlowPage()).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(GenericSection({ params: Promise.resolve({ section: "financeiro" }) })).rejects.toThrow(
       "NEXT_NOT_FOUND",
     );
@@ -244,11 +255,25 @@ describe("PDV: venda com e sem cliente, cancelamento com reversão e remoção d
       }),
     ).rejects.toThrow("NEXT_NOT_FOUND");
 
-    const { rerender } = render(<AppHeader name="Admin" organization="MH Informática e Celulares" currentUnit={unitA} />);
+    const { rerender } = render(
+      <AppHeader
+        name="Admin"
+        organization="MH Informática e Celulares"
+        currentUnit={unitA}
+        permissions={ROLE_DEFAULT_PERMISSIONS.ADMIN}
+      />,
+    );
     expect(screen.queryByRole("link", { name: /Financeiro/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Caixa$/i })).not.toBeInTheDocument();
 
-    rerender(<AppHeader name="Admin" organization="MH Informática e Celulares" currentUnit={unitB} />);
+    rerender(
+      <AppHeader
+        name="Admin"
+        organization="MH Informática e Celulares"
+        currentUnit={unitB}
+        permissions={ROLE_DEFAULT_PERMISSIONS.ADMIN}
+      />,
+    );
     expect(screen.queryByRole("link", { name: /Financeiro/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Caixa$/i })).not.toBeInTheDocument();
 

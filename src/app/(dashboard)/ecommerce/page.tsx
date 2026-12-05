@@ -6,8 +6,10 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { AppearanceForm, CategoryForm, StoreAssetUpload } from "@/features/ecommerce/management-forms";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 
 export default async function EcommercePage() {
+  await requireAccess("delivery.manage");
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   if (current?.type !== "STORE_DELIVERY")
     return (

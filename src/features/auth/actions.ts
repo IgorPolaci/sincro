@@ -12,6 +12,21 @@ export type AuthState = { error?: string };
 export type PasswordState = { error?: string; success?: string };
 const loginSchema=z.object({email:z.email("E-mail inválido"),password:z.string().min(6,"Senha inválida")});
 const passwordSchema=z.object({password:z.string().min(10,"Use ao menos 10 caracteres."),confirmation:z.string()}).refine(value=>value.password===value.confirmation,{message:"As senhas não conferem.",path:['confirmation']});
+const firstAccessPasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(10, "Use ao menos 10 caracteres.")
+      .max(128, "A senha excede o limite permitido.")
+      .refine((value) => /[A-Za-z]/.test(value) && /\d/.test(value), {
+        message: "A senha deve conter letras e números.",
+      }),
+    confirmation: z.string(),
+  })
+  .refine((value) => value.password === value.confirmation, {
+    message: "As senhas não conferem.",
+    path: ["confirmation"],
+  });
 export async function login(_:AuthState,formData:FormData):Promise<AuthState>{
   if(!isSupabaseConfigured()) return {error:"Configure as variáveis do Supabase antes de entrar."};
   const parsed=loginSchema.safeParse(Object.fromEntries(formData)); if(!parsed.success)return {error:parsed.error.issues[0]?.message};
@@ -29,3 +44,30 @@ export async function requestPasswordReset(formData:FormData):Promise<void>{
   const supabase=await createClient();await supabase.auth.resetPasswordForEmail(email.data,{redirectTo:`${APP_URL}/auth/confirm?next=/redefinir-senha`});
 }
 export async function updatePassword(_:PasswordState,formData:FormData):Promise<PasswordState>{const parsed=passwordSchema.safeParse(Object.fromEntries(formData));if(!parsed.success)return {error:parsed.error.issues[0]?.message};const supabase=await createClient();const {data:{user}}=await supabase.auth.getUser();if(!user)return {error:'O link expirou ou esta sessão não é válida. Solicite uma nova recuperação.'};const {error}=await supabase.auth.updateUser({password:parsed.data.password});if(error)return {error:'Não foi possível atualizar a senha. Solicite um novo link.'};return {success:'Senha atualizada. Entre novamente para continuar.'};}
+
+export async function completeFirstAccessPassword(_: PasswordState, formData: FormData): Promise<PasswordState> {
+  const parsed = firstAccessPasswordSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { error: authError } = await supabase.auth.updateUser({ password: parsed.data.password });
+  if (authError) {
+    return { error: "Não foi possível atualizar a senha. Tente uma combinação mais forte." };
+  }
+
+  const { error: rpcError } = await supabase.rpc("clear_must_change_password");
+  if (rpcError) {
+    return { error: "Senha alterada, mas não foi possível liberar o acesso. Tente novamente." };
+  }
+
+  redirect("/selecionar-negocio");
+}

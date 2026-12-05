@@ -10,6 +10,7 @@ import {
 } from "@/features/service-orders/print-sheet";
 import { serviceOrderDocumentSchema } from "@/lib/validations/service-order";
 import { createClient } from "@/lib/supabase/server";
+import { requireAccess } from "@/lib/access";
 import { requireProfile } from "@/lib/auth";
 import { normalizeBrandName } from "@/lib/brand";
 
@@ -22,6 +23,7 @@ export default async function PrintServiceOrderPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ type?: string; format?: string }>;
 }) {
+  await requireAccess("service_order.view");
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const parsed = serviceOrderDocumentSchema.safeParse({
     serviceOrderId: id,

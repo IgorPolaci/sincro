@@ -5,6 +5,8 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
+import { getRequiredPermissionForRoute } from "@/lib/route-access";
 
 const config: Record<string, { title: string; description: string; table: string; select: string }> = {
   orcamentos: {
@@ -41,7 +43,8 @@ const config: Record<string, { title: string; description: string; table: string
 
 export default async function GenericSection({ params }: { params: Promise<{ section: string }> }) {
   const { section } = await params;
-  if (section === "relatorios")
+  if (section === "relatorios") {
+    await requireAccess("report.view");
     return (
       <ModulePlaceholder title="Relatórios" description="Indicadores consolidados por período">
         <div className="grid gap-4 md:grid-cols-3">
@@ -62,11 +65,14 @@ export default async function GenericSection({ params }: { params: Promise<{ sec
         </div>
       </ModulePlaceholder>
     );
-  if (section === "configuracoes")
+  }
+  if (section === "configuracoes") {
+    await requireAccess("settings.manage");
     return (
       <ModulePlaceholder title="Configurações" description="Administração, importação, lixeira e backups">
         <div className="grid gap-4 md:grid-cols-3">
           {[
+            ["Usuários e permissões", "/configuracoes/usuarios"],
             ["Lixeira", "/configuracoes/lixeira"],
             ["Importação", "/configuracoes/importacao"],
             ["Backups", "/configuracoes/backups"],
@@ -81,8 +87,13 @@ export default async function GenericSection({ params }: { params: Promise<{ sec
         </div>
       </ModulePlaceholder>
     );
+  }
   const c = config[section];
   if (!c) notFound();
+  const requirement = getRequiredPermissionForRoute(`/${section}`);
+  if (requirement) {
+    await requireAccess(requirement);
+  }
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   let query = supabase
     .from(c.table)

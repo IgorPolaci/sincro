@@ -1,7 +1,9 @@
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
 import { DemoDataButton, SneakerDemoDataButton } from "@/features/demo/demo-data-button";
-export default function DemonstrationPage() {
+import { requireAccess } from "@/lib/access";
+export default async function DemonstrationPage() {
+  await requireAccess("settings.manage");
   return (
     <>
       <PageHeader

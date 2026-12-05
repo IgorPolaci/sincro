@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { SearchBar } from "@/components/shared/search-bar";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { formatCurrency } from "@/lib/utils";
 
 type Listing = {
@@ -22,6 +23,7 @@ type Listing = {
   ecommerce_product_images: { storage_path: string; is_primary: boolean }[];
 };
 export default async function EcommerceProductsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  await requireAccess("delivery.manage");
   const { q = "" } = await searchParams;
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";

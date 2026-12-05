@@ -6,6 +6,7 @@ import {
   MessageCircleMore,
   Package,
   Settings,
+  ShieldAlert,
   ShoppingBag,
   Store,
   Users,
@@ -14,17 +15,33 @@ import {
   Zap,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getMyPermissions } from "@/lib/access";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { canAccessRoute, hasPermissionRequirement } from "@/lib/route-access";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 export const metadata = { title: "Dashboard" };
 
-export default async function DashboardPage() {
-  const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ acesso?: string }>;
+}) {
+  const [supabase, { current }, grantedPermissions, resolvedSearchParams] = await Promise.all([
+    createClient(),
+    getBusinessUnitContext(),
+    getMyPermissions(),
+    searchParams,
+  ]);
   const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";
   const today = new Date().toISOString().slice(0, 10);
   const month = `${today.slice(0, 7)}-01`;
   const deliveryMode = current?.type === "STORE_DELIVERY";
+  const canViewRevenue = hasPermissionRequirement(grantedPermissions, ["finance.view", "report.view"]);
+  const canViewAudit = hasPermissionRequirement(grantedPermissions, "audit.view");
+  const canManageSettings = canAccessRoute("/configuracoes/demonstracao", grantedPermissions);
+  const accessDenied = resolvedSearchParams?.acesso === "negado";
+
   const [
     profileIdResult,
     activity,
@@ -38,11 +55,13 @@ export default async function DashboardPage() {
     osBilledMonth,
   ] = await Promise.all([
     supabase.rpc("current_profile_id"),
-    supabase
-      .from("audit_logs")
-      .select("id,action,entity,created_at,profiles(name)")
-      .order("created_at", { ascending: false })
-      .limit(6),
+    canViewAudit
+      ? supabase
+          .from("audit_logs")
+          .select("id,action,entity,created_at,profiles(name)")
+          .order("created_at", { ascending: false })
+          .limit(6)
+      : Promise.resolve({ data: [] }),
     supabase
       .from("service_orders")
       .select("service_order_statuses!inner(code)", { count: "exact", head: true })
@@ -58,37 +77,48 @@ export default async function DashboardPage() {
       .select("*", { count: "exact", head: true })
       .eq("business_unit_id", unitId)
       .in("status", ["NEW", "CONFIRMED", "PREPARING", "READY", "OUT_FOR_DELIVERY"]),
-    supabase
-      .from("online_orders")
-      .select("total")
-      .eq("business_unit_id", unitId)
-      .eq("status", "DELIVERED")
-      .gte("delivered_at", today),
-    supabase
-      .from("online_orders")
-      .select("total")
-      .eq("business_unit_id", unitId)
-      .eq("status", "DELIVERED")
-      .gte("delivered_at", month),
-    supabase
-      .from("sales")
-      .select("total")
-      .eq("business_unit_id", unitId)
-      .eq("status", "COMPLETED")
-      .gte("created_at", today),
-    supabase
-      .from("sales")
-      .select("total")
-      .eq("business_unit_id", unitId)
-      .eq("status", "COMPLETED")
-      .gte("created_at", month),
-    supabase
-      .from("service_orders")
-      .select("total,service_order_statuses!inner(code)")
-      .eq("business_unit_id", unitId)
-      .in("service_order_statuses.code", ["FATURADO", "FECHADO"])
-      .gte("created_at", month),
+    canViewRevenue
+      ? supabase
+          .from("online_orders")
+          .select("total")
+          .eq("business_unit_id", unitId)
+          .eq("status", "DELIVERED")
+          .gte("delivered_at", today)
+      : Promise.resolve({ data: [] }),
+    canViewRevenue
+      ? supabase
+          .from("online_orders")
+          .select("total")
+          .eq("business_unit_id", unitId)
+          .eq("status", "DELIVERED")
+          .gte("delivered_at", month)
+      : Promise.resolve({ data: [] }),
+    canViewRevenue
+      ? supabase
+          .from("sales")
+          .select("total")
+          .eq("business_unit_id", unitId)
+          .eq("status", "COMPLETED")
+          .gte("created_at", today)
+      : Promise.resolve({ data: [] }),
+    canViewRevenue
+      ? supabase
+          .from("sales")
+          .select("total")
+          .eq("business_unit_id", unitId)
+          .eq("status", "COMPLETED")
+          .gte("created_at", month)
+      : Promise.resolve({ data: [] }),
+    canViewRevenue
+      ? supabase
+          .from("service_orders")
+          .select("total,service_order_statuses!inner(code)")
+          .eq("business_unit_id", unitId)
+          .in("service_order_statuses.code", ["FATURADO", "FECHADO"])
+          .gte("created_at", month)
+      : Promise.resolve({ data: [] }),
   ]);
+
   const { data: profile } = profileIdResult.data
     ? await supabase.from("profiles").select("name").eq("id", profileIdResult.data).maybeSingle()
     : { data: null };
@@ -107,20 +137,24 @@ export default async function DashboardPage() {
           accent: "bg-amber-400/10 text-amber-400",
           href: "/pedidos",
         },
-        {
-          label: "Vendas hoje",
-          value: formatCurrency(storeTodayTotal),
-          icon: Clock3,
-          accent: "bg-red-500/10 text-red-400",
-          href: `/relatorios?from=${today}&to=${today}`,
-        },
-        {
-          label: "Vendas no mês",
-          value: formatCurrency(storeMonthTotal),
-          icon: Store,
-          accent: "bg-blue-500/10 text-blue-400",
-          href: `/relatorios?from=${month}&to=${today}`,
-        },
+        ...(canViewRevenue
+          ? [
+              {
+                label: "Vendas hoje",
+                value: formatCurrency(storeTodayTotal),
+                icon: Clock3,
+                accent: "bg-red-500/10 text-red-400",
+                href: `/relatorios?from=${today}&to=${today}`,
+              },
+              {
+                label: "Vendas no mês",
+                value: formatCurrency(storeMonthTotal),
+                icon: Store,
+                accent: "bg-blue-500/10 text-blue-400",
+                href: `/relatorios?from=${month}&to=${today}`,
+              },
+            ]
+          : []),
       ]
     : [
         {
@@ -137,15 +171,20 @@ export default async function DashboardPage() {
           accent: "bg-red-500/10 text-red-400",
           href: "/ordens-de-servico?status=AGUARDANDO_RETIRADA",
         },
-        {
-          label: "Faturado no mês",
-          value: formatCurrency(sum(osBilledMonth.data)),
-          icon: Store,
-          accent: "bg-blue-500/10 text-blue-400",
-          href: `/relatorios?from=${month}&to=${today}`,
-        },
+        ...(canViewRevenue
+          ? [
+              {
+                label: "Faturado no mês",
+                value: formatCurrency(sum(osBilledMonth.data)),
+                icon: Store,
+                accent: "bg-blue-500/10 text-blue-400",
+                href: `/relatorios?from=${month}&to=${today}`,
+              },
+            ]
+          : []),
       ];
-  const shortcuts = deliveryMode
+
+  const allShortcuts = deliveryMode
     ? ([
         ["Pedidos", "/pedidos", ShoppingBag, "Acompanhe o funil de vendas"],
         ["E-commerce", "/ecommerce", Store, "Gerencie sua loja online"],
@@ -162,6 +201,9 @@ export default async function DashboardPage() {
         ["Relatórios", "/relatorios", BarChart3, "Métricas e análises"],
         ["Configurações", "/configuracoes", Settings, "Ajustes da plataforma"],
       ] as const);
+
+  const shortcuts = allShortcuts.filter(([, href]) => canAccessRoute(href, grantedPermissions));
+
   const currentDate = new Intl.DateTimeFormat("pt-BR", {
     weekday: "long",
     day: "2-digit",
@@ -175,8 +217,18 @@ export default async function DashboardPage() {
     ),
   );
   const greeting = localHour < 12 ? "Bom dia" : localHour < 18 ? "Boa tarde" : "Boa noite";
+
   return (
     <div className="text-slate-100">
+      {accessDenied && (
+        <div
+          role="alert"
+          className="mb-6 flex items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+        >
+          <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+          <span>Acesso negado. Você não tem permissão para acessar a página solicitada.</span>
+        </div>
+      )}
       <header className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div className="flex items-start gap-4">
           <span className="mt-1 grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-[#ff3b30] text-[#ff3b30]">
@@ -191,12 +243,14 @@ export default async function DashboardPage() {
             </p>
           </div>
         </div>
-        <Link
-          href="/configuracoes/demonstracao"
-          className="rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold hover:bg-white/10"
-        >
-          Dados de demonstração
-        </Link>
+        {canManageSettings && (
+          <Link
+            href="/configuracoes/demonstracao"
+            className="rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold hover:bg-white/10"
+          >
+            Dados de demonstração
+          </Link>
+        )}
       </header>
       <section className="grid gap-4 lg:grid-cols-3">
         {metrics.map(({ label, value, icon: Icon, accent, href }) => (
@@ -213,59 +267,63 @@ export default async function DashboardPage() {
           </Link>
         ))}
       </section>
-      <section className="mt-8">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-sm font-bold tracking-wide text-slate-400 uppercase">
-            <Zap className="h-4 w-4" />
-            Acesso rápido
-          </h2>
-          <span className="text-xs tracking-widest text-slate-500 uppercase">
-            {deliveryMode ? "Loja online" : "Assistência técnica"}
-          </span>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {shortcuts.map(([label, href, Icon, description]) => (
-            <Link
-              key={href}
-              href={href}
-              className="group min-h-36 rounded-xl border border-[#252c3b] bg-[#090d16]/75 p-5 transition hover:-translate-y-0.5 hover:border-[#ff3b30]/50 hover:bg-[#111724]"
-            >
-              <span className="inline-flex rounded-lg bg-[#ff3b30]/10 p-2.5 text-[#ff3b30]">
-                <Icon className="h-5 w-5" />
-              </span>
-              <span className="mt-4 flex items-center font-semibold">
-                {label}
-                <ArrowRight className="ml-auto h-4 w-4 text-slate-700 transition group-hover:translate-x-1 group-hover:text-[#ff3b30]" />
-              </span>
-              <span className="mt-1 block text-xs text-slate-500">{description}</span>
-            </Link>
-          ))}
-        </div>
-      </section>
-      <section className="mt-8 overflow-hidden rounded-2xl border border-white/8 bg-[#161b22]">
-        <div className="border-b border-white/8 px-5 py-4">
-          <h2 className="font-semibold">Atividades recentes</h2>
-        </div>
-        <div className="divide-y divide-white/5">
-          {activity.data?.length ? (
-            activity.data.map((item) => (
-              <div key={item.id} className="flex items-center justify-between gap-4 px-5 py-4 text-sm">
-                <div>
-                  <span className="font-medium">
-                    {(item.profiles as unknown as { name: string } | null)?.name ?? "Sistema"}
-                  </span>{" "}
-                  <span className="text-slate-400">
-                    {item.action.toLowerCase()} em {item.entity}
-                  </span>
+      {shortcuts.length > 0 && (
+        <section className="mt-8">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-sm font-bold tracking-wide text-slate-400 uppercase">
+              <Zap className="h-4 w-4" />
+              Acesso rápido
+            </h2>
+            <span className="text-xs tracking-widest text-slate-500 uppercase">
+              {deliveryMode ? "Loja online" : "Assistência técnica"}
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {shortcuts.map(([label, href, Icon, description]) => (
+              <Link
+                key={href}
+                href={href}
+                className="group min-h-36 rounded-xl border border-[#252c3b] bg-[#090d16]/75 p-5 transition hover:-translate-y-0.5 hover:border-[#ff3b30]/50 hover:bg-[#111724]"
+              >
+                <span className="inline-flex rounded-lg bg-[#ff3b30]/10 p-2.5 text-[#ff3b30]">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="mt-4 flex items-center font-semibold">
+                  {label}
+                  <ArrowRight className="ml-auto h-4 w-4 text-slate-700 transition group-hover:translate-x-1 group-hover:text-[#ff3b30]" />
+                </span>
+                <span className="mt-1 block text-xs text-slate-500">{description}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+      {canViewAudit && (
+        <section className="mt-8 overflow-hidden rounded-2xl border border-white/8 bg-[#161b22]">
+          <div className="border-b border-white/8 px-5 py-4">
+            <h2 className="font-semibold">Atividades recentes</h2>
+          </div>
+          <div className="divide-y divide-white/5">
+            {activity.data?.length ? (
+              activity.data.map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-4 px-5 py-4 text-sm">
+                  <div>
+                    <span className="font-medium">
+                      {(item.profiles as unknown as { name: string } | null)?.name ?? "Sistema"}
+                    </span>{" "}
+                    <span className="text-slate-400">
+                      {item.action.toLowerCase()} em {item.entity}
+                    </span>
+                  </div>
+                  <time className="text-xs text-slate-500">{formatDate(item.created_at)}</time>
                 </div>
-                <time className="text-xs text-slate-500">{formatDate(item.created_at)}</time>
-              </div>
-            ))
-          ) : (
-            <p className="px-5 py-10 text-center text-sm text-slate-500">As ações auditadas aparecerão aqui.</p>
-          )}
-        </div>
-      </section>
+              ))
+            ) : (
+              <p className="px-5 py-10 text-center text-sm text-slate-500">As ações auditadas aparecerão aqui.</p>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

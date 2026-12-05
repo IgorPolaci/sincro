@@ -5,11 +5,13 @@ import { Badge } from "@/components/ui/badge";
 import { QuoteConversionForm, QuoteStatusForm } from "@/features/quotes/quote-actions-forms";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 type Item = { id: string; description: string; quantity: number | string; unit_price: number | string; total: number | string };
 
 export default async function QuoteDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireAccess("quote.view");
   const { id } = await params;
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";

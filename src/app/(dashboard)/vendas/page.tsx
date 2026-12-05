@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { requireAccess } from "@/lib/access";
 import { PageHeader } from "@/components/shared/page-header";
 import { SearchBar } from "@/components/shared/search-bar";
 import { Pagination } from "@/components/shared/pagination";
@@ -15,6 +16,7 @@ type Sale = { id: string; number: string; status: string; total: number | string
 export const metadata = { title: "Vendas" };
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string }> }) {
+  await requireAccess("sale.view");
   const { q = "", page = "1" } = await searchParams;
   const currentPage = Math.max(1, Number(page) || 1);
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
