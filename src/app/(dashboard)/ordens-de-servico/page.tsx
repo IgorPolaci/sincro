@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
 import { z } from "zod";
 import { BackButton } from "@/components/shared/back-button";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -13,6 +13,15 @@ import {
   buildBoardHref,
   resolveBoardView,
 } from "@/features/service-orders/board-utils";
+import {
+  BOARD_QUICK_FILTERS,
+  BOARD_QUICK_FILTER_IDS,
+  FUNNEL_GROUP_IDS,
+  getFunnelGroupById,
+  matchesFunnelGroup,
+  type BoardQuickFilter,
+  type FunnelGroupId,
+} from "@/features/service-orders/dashboard-config";
 import { ColumnSettings } from "@/features/service-orders/column-settings";
 import {
   fetchKanbanInitialData,
@@ -28,11 +37,27 @@ export const metadata = { title: "Ordens de serviço" };
 export default async function ServiceOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; view?: string; page?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    status?: string;
+    view?: string;
+    page?: string;
+    grupo?: string;
+    filtro?: string;
+    tecnico?: string;
+  }>;
 }) {
   await requireAccess("service_order.view");
   const [
-    { q: rawQuery = "", status: rawStatus = "", view: rawView, page: rawPage },
+    {
+      q: rawQuery = "",
+      status: rawStatus = "",
+      view: rawView,
+      page: rawPage,
+      grupo: rawGrupo,
+      filtro: rawFiltro,
+      tecnico: rawTecnico,
+    },
     supabase,
     { current },
   ] = await Promise.all([searchParams, createClient(), getBusinessUnitContext()]);
@@ -56,14 +81,42 @@ export default async function ServiceOrdersPage({
 
   const q = z.string().trim().max(120).catch("").parse(rawQuery);
   const activeStatusFilter = rawStatus.trim() || undefined;
+  const activeGroup: FunnelGroupId | undefined = z
+    .enum(FUNNEL_GROUP_IDS)
+    .optional()
+    .catch(undefined)
+    .parse(rawGrupo?.trim() || undefined);
+  const activeQuickFilter: BoardQuickFilter | undefined = z
+    .enum(BOARD_QUICK_FILTER_IDS)
+    .optional()
+    .catch(undefined)
+    .parse(rawFiltro?.trim() || undefined);
+  const activeTechId: string | undefined = z
+    .union([z.uuid(), z.literal("none")])
+    .optional()
+    .catch(undefined)
+    .parse(rawTecnico?.trim() || undefined);
+
   const hasExplicitViewParam = rawView === "kanban" || rawView === "list";
   const currentView = resolveBoardView(rawView);
   const page = Math.max(1, Number.parseInt(rawPage ?? "1", 10) || 1);
 
-  const [{ activeStatuses, hiddenStatuses }, canManageColumns] = await Promise.all([
+  const [{ activeStatuses, hiddenStatuses }, canManageColumns, techProfile] = await Promise.all([
     fetchServiceOrderStatuses(supabase, current.id),
     can({ businessUnitId: current.id }, "service_catalog.manage"),
+    activeTechId && activeTechId !== "none"
+      ? supabase
+          .from("profiles")
+          .select("id,name")
+          .eq("id", activeTechId)
+          .maybeSingle()
+          .then((res) => res.data)
+      : Promise.resolve(null),
   ]);
+
+  const visibleKanbanStatuses = activeGroup
+    ? activeStatuses.filter((status) => matchesFunnelGroup(status.code, activeGroup))
+    : activeStatuses;
 
   const listData =
     currentView === "list"
@@ -71,13 +124,27 @@ export default async function ServiceOrdersPage({
           page,
           q,
           statusCode: activeStatusFilter,
+          grupo: activeGroup,
+          filtro: activeQuickFilter,
+          tecnico: activeTechId,
+          statuses: activeStatuses,
         })
       : null;
 
   const kanbanData =
     currentView === "kanban"
-      ? await fetchKanbanInitialData(supabase, current.id, activeStatuses, q)
+      ? await fetchKanbanInitialData(supabase, current.id, visibleKanbanStatuses, q, {
+          grupo: activeGroup,
+          filtro: activeQuickFilter,
+          tecnico: activeTechId,
+        })
       : null;
+
+  const activeGroupMeta = getFunnelGroupById(activeGroup);
+  const activeFilterMeta = activeQuickFilter ? BOARD_QUICK_FILTERS[activeQuickFilter] : null;
+  const hasAnyFilter = Boolean(
+    q || activeStatusFilter || activeGroup || activeQuickFilter || activeTechId,
+  );
 
   return (
     <>
@@ -102,6 +169,9 @@ export default async function ServiceOrdersPage({
               hasExplicitViewParam={hasExplicitViewParam}
               q={q}
               status={activeStatusFilter}
+              grupo={activeGroup}
+              filtro={activeQuickFilter}
+              tecnico={activeTechId}
             />
             {canManageColumns && (
               <ColumnSettings
@@ -126,6 +196,9 @@ export default async function ServiceOrdersPage({
           className="flex flex-wrap items-center gap-2"
         >
           <input type="hidden" name="view" value={currentView} />
+          {activeGroup && <input type="hidden" name="grupo" value={activeGroup} />}
+          {activeQuickFilter && <input type="hidden" name="filtro" value={activeQuickFilter} />}
+          {activeTechId && <input type="hidden" name="tecnico" value={activeTechId} />}
           <div className="relative min-w-[220px] flex-1">
             <Search className="text-muted pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2" />
             <input
@@ -158,7 +231,7 @@ export default async function ServiceOrdersPage({
             Filtrar
           </button>
 
-          {(q || activeStatusFilter) && (
+          {hasAnyFilter && (
             <Link
               href={buildBoardHref({ view: currentView })}
               className="text-muted hover:text-foreground inline-flex h-9 items-center px-2 text-xs font-medium"
@@ -167,6 +240,61 @@ export default async function ServiceOrdersPage({
             </Link>
           )}
         </form>
+
+        {(activeGroupMeta || activeFilterMeta || activeTechId) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {activeGroupMeta && (
+              <Link
+                href={buildBoardHref({
+                  view: currentView,
+                  q,
+                  status: activeStatusFilter,
+                  filtro: activeQuickFilter,
+                  tecnico: activeTechId,
+                })}
+                className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
+              >
+                <span>Filtro: Grupo {activeGroupMeta.label}</span>
+                <X className="h-3 w-3" aria-label="Remover filtro de grupo" />
+              </Link>
+            )}
+            {activeFilterMeta && (
+              <Link
+                href={buildBoardHref({
+                  view: currentView,
+                  q,
+                  status: activeStatusFilter,
+                  grupo: activeGroup,
+                  tecnico: activeTechId,
+                })}
+                className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
+              >
+                <span>Filtro: {activeFilterMeta.label}</span>
+                <X className="h-3 w-3" aria-label="Remover filtro" />
+              </Link>
+            )}
+            {activeTechId && (
+              <Link
+                href={buildBoardHref({
+                  view: currentView,
+                  q,
+                  status: activeStatusFilter,
+                  grupo: activeGroup,
+                  filtro: activeQuickFilter,
+                })}
+                className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
+              >
+                <span>
+                  Filtro:{" "}
+                  {activeTechId === "none"
+                    ? "Sem técnico"
+                    : `Técnico ${techProfile?.name ?? "selecionado"}`}
+                </span>
+                <X className="h-3 w-3" aria-label="Remover filtro de técnico" />
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       {currentView === "list" && listData ? (
@@ -177,14 +305,19 @@ export default async function ServiceOrdersPage({
           page={listData.page}
           q={q}
           statusFilter={activeStatusFilter}
+          grupo={activeGroup}
+          filtro={activeQuickFilter}
+          tecnico={activeTechId}
         />
       ) : (
         <ServiceOrdersKanban
-          statuses={activeStatuses}
+          statuses={visibleKanbanStatuses}
           initialOrders={kanbanData?.orders ?? []}
           initialTotalByStatus={kanbanData?.totalByStatus ?? {}}
           q={q}
           activeStatusFilter={activeStatusFilter}
+          filtro={activeQuickFilter}
+          tecnico={activeTechId}
         />
       )}
     </>

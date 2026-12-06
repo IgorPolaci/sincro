@@ -1,11 +1,16 @@
 import { redirect } from "next/navigation";
+import { MhLogo } from "@/components/brand/mh-logo";
 import { AppHeader } from "@/components/layouts/app-header";
 import { SetupRequired } from "@/components/shared/setup-required";
 import { isSupabaseConfigured } from "@/lib/env";
 import { requireProfile } from "@/lib/auth";
-import { normalizeBrandName } from "@/lib/brand";
+import { MH_BRAND, normalizeBrandName } from "@/lib/brand";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { getMyPermissions } from "@/lib/access";
+import { hasPermissionRequirement } from "@/lib/route-access";
+import { createClient } from "@/lib/supabase/server";
+import { fetchAlertSummary } from "@/features/service-orders/dashboard-queries";
+import type { DashboardAlert } from "@/features/service-orders/dashboard-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -29,17 +34,48 @@ export default async function DashboardLayout({ children }: { children: React.Re
             : normalizeBrandName(unitContext.current.name, unitContext.current.name),
       }
     : null;
+  const isAssistance = currentUnit?.type === "TECHNICAL_ASSISTANCE";
+  let alerts: DashboardAlert[] = [];
+  if (
+    isAssistance &&
+    currentUnit?.id &&
+    hasPermissionRequirement(permissions, "service_order.view")
+  ) {
+    try {
+      const supabase = await createClient();
+      alerts = await fetchAlertSummary(supabase, currentUnit.id);
+    } catch {
+      alerts = [];
+    }
+  }
+
   return (
-    <div className="dashboard-shell min-h-screen">
+    <div className={`dashboard-shell flex min-h-screen flex-col ${isAssistance ? "theme-mh" : ""}`}>
       <AppHeader
         name={profile.name}
         organization={normalizeBrandName(organization?.name)}
         currentUnit={currentUnit}
         permissions={permissions}
+        canSwitchUnit={unitContext.canSwitchUnit}
+        alerts={alerts}
       />
-      <main className="dashboard-main mx-auto max-w-[1180px] space-y-6 px-4 py-8 sm:px-6 lg:px-8 print:max-w-none print:p-0">
+      <main
+        className={`dashboard-main mx-auto w-full flex-1 space-y-6 px-4 sm:px-6 lg:px-8 print:max-w-none print:p-0 ${
+          isAssistance ? "max-w-[1380px] py-5" : "max-w-[1180px] py-8"
+        }`}
+      >
         {children}
       </main>
+      {isAssistance && (
+        <footer className="border-t border-white/8 py-3.5 print:hidden">
+          <div className="mx-auto flex max-w-[1380px] items-center justify-center gap-3 px-4 text-xs text-slate-500 sm:px-6 lg:px-8">
+            <MhLogo variant="monogram" size={28} />
+            <span>
+              {MH_BRAND.name} · © {new Date().getFullYear()}
+            </span>
+          </div>
+        </footer>
+      )}
     </div>
   );
 }

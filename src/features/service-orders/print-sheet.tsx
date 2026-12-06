@@ -1,4 +1,6 @@
 import { Scissors } from "lucide-react";
+import { MhLogo } from "@/components/brand/mh-logo";
+import { MH_BRAND } from "@/lib/brand";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 export type PrintDocumentType = "ENTRY" | "QUOTE" | "RECEIPT" | "WARRANTY" | "TECHNICAL_REPORT";
@@ -98,19 +100,6 @@ function formatEntryDate(value: string) {
   }).format(new Date(value));
 }
 
-function getInitials(name: string) {
-  const parts = name
-    .trim()
-    .split(/\s+/)
-    .filter((word) => word.length > 1);
-  if (!parts.length) return "OS";
-  if (parts[0].length <= 3 && parts[0] === parts[0].toUpperCase()) {
-    return parts[0];
-  }
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-}
-
 export function ServiceOrderPrintSheet({
   organization,
   unitInfo,
@@ -153,9 +142,21 @@ export function ServiceOrderPrintSheet({
 
   if (isThermal) {
     return (
-      <article className={`print-sheet ${paperClasses[paperFormat]}`}>
-        <header className="border-b border-slate-900 pb-2 text-center">
+      <article className={`print-sheet relative overflow-hidden ${paperClasses[paperFormat]}`}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 hidden items-center justify-center print:flex"
+        >
+          <MhLogo variant="mark" size={160} className="opacity-[0.04]" />
+        </div>
+        <header className="relative border-b border-slate-900 pb-2 text-center">
+          {!organization.logo_url && (
+            <div className="mb-1 flex justify-center">
+              <MhLogo variant="mono" size={44} />
+            </div>
+          )}
           <p className="text-sm font-extrabold uppercase tracking-tight text-slate-900">{organization.name}</p>
+          <p className="text-[9.5px] font-medium text-slate-600">{unitInfo?.tagline || MH_BRAND.tagline}</p>
           {organization.document && <p className="text-[10px] text-slate-600">CNPJ: {organization.document}</p>}
           {(organization.phone || organization.email) && (
             <p className="text-[10px] text-slate-600">
@@ -278,8 +279,15 @@ export function ServiceOrderPrintSheet({
   }
 
   return (
-    <article className={`print-sheet ${paperClasses.A4}`}>
-      <ServiceOrderViaSection
+    <article className={`print-sheet relative overflow-hidden ${paperClasses.A4}`}>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 hidden items-center justify-center print:flex"
+      >
+        <MhLogo variant="mark" size={260} className="opacity-[0.04]" />
+      </div>
+      <div className="relative">
+        <ServiceOrderViaSection
         via="INTERNA"
         organization={organization}
         unitInfo={unitInfo}
@@ -342,6 +350,7 @@ export function ServiceOrderPrintSheet({
         amountDue={amountDue}
         showItemsSection={showItemsSection}
       />
+      </div>
     </article>
   );
 }
@@ -388,7 +397,8 @@ function ServiceOrderViaSection({
   const isInternal = via === "INTERNA";
   const streetFull = [address?.street, address?.complement].filter(Boolean).join(" · ") || "—";
   const subtitleParts = [
-    unitInfo?.tagline || organization.legal_name,
+    unitInfo?.tagline || MH_BRAND.tagline,
+    organization.legal_name,
     organization.document ? `CNPJ: ${organization.document}` : null,
     unitInfo?.stateRegistration ? `IE: ${unitInfo.stateRegistration}` : null,
   ].filter(Boolean);
@@ -403,10 +413,7 @@ function ServiceOrderViaSection({
             // eslint-disable-next-line @next/next/no-img-element
             <img src={organization.logo_url} alt={organization.name} className="max-h-12 max-w-full object-contain" />
           ) : (
-            <div className="flex flex-col items-center justify-center text-center">
-              <span className="text-base font-black tracking-tight text-slate-900">{getInitials(organization.name)}</span>
-              <span className="text-[6.5px] font-bold uppercase tracking-wider text-slate-500">Assistência</span>
-            </div>
+            <MhLogo variant="mono" size={48} />
           )}
         </div>
 

@@ -24,5 +24,10 @@ export const getBusinessUnitContext = cache(async () => {
   const selected = units.find((unit) => unit.id === selectedId) ?? null;
   const current = selected ?? units[0] ?? null;
 
-  return { units, current, hasSelection: Boolean(selected) };
+  return {
+    units,
+    current,
+    hasSelection: Boolean(selected) || units.length === 1,
+    canSwitchUnit: units.length > 1,
+  };
 });

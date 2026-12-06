@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { can } from "@/lib/permissions";
 import { isBlockedBoardTarget, type KanbanOrder, type KanbanStatus } from "./board-utils";
+import type { BoardQuickFilter } from "@/features/service-orders/dashboard-config";
 import { fetchColumnMoreOrders, fetchServiceOrderStatuses } from "./queries";
 import {
   checklistItemSchema,
@@ -13,6 +14,7 @@ import {
   loadMoreServiceOrdersSchema,
   reorderServiceOrderStatusesSchema,
   saveServiceOrderStatusSchema,
+  scheduleServiceOrderPickupSchema,
   serviceOrderBillingSchema,
   serviceOrderDocumentSchema,
   serviceOrderItemRemovalSchema,
@@ -60,6 +62,8 @@ export async function changeServiceOrderStatus(_: ServiceOrderActionState, formD
   if (error) return { error: error.message.includes('motivo') ? 'Informe o motivo do cancelamento.' : 'Não foi possível alterar o status.' };
   revalidatePath('/ordens-de-servico');
   revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`);
+  revalidatePath('/dashboard');
+  revalidatePath('/monitoramento');
   return {};
 }
 
@@ -91,6 +95,8 @@ export async function updateServiceOrderStatus(input: {
   }
   revalidatePath("/ordens-de-servico");
   revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`);
+  revalidatePath("/dashboard");
+  revalidatePath("/monitoramento");
   return { success: true };
 }
 
@@ -98,14 +104,14 @@ export async function billServiceOrder(input: unknown): Promise<ServiceOrderBill
   const parsed = serviceOrderBillingSchema.safeParse(input); if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const supabase = await createClient(); const { error } = await supabase.rpc('bill_service_order', { p_service_order_id: parsed.data.serviceOrderId, p_payments: parsed.data.payments, p_cash_session_id: undefined });
   if (error) return { error: error.message.includes('Estoque insuficiente') ? error.message : error.message.includes('Pagamentos') ? 'A soma dos pagamentos deve ser igual ao restante da O.S.' : 'Não foi possível faturar a O.S.' };
-  revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`); revalidatePath('/ordens-de-servico'); revalidatePath('/estoque'); revalidatePath('/relatorios'); return { success: 'O.S. faturada com sucesso.' };
+  revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`); revalidatePath('/ordens-de-servico'); revalidatePath('/estoque'); revalidatePath('/relatorios'); revalidatePath('/dashboard'); revalidatePath('/monitoramento'); return { success: 'O.S. faturada com sucesso.' };
 }
 
 export async function refundServiceOrder(_: ServiceOrderBillingResult, formData: FormData): Promise<ServiceOrderBillingResult> {
   const parsed = serviceOrderRefundSchema.safeParse(Object.fromEntries(formData)); if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const supabase = await createClient(); const { error } = await supabase.rpc('reverse_service_order_billing', { p_service_order_id: parsed.data.serviceOrderId, p_reason: parsed.data.reason, p_cash_session_id: undefined });
   if (error) return { error: 'Não foi possível estornar a O.S.' };
-  revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`); revalidatePath('/ordens-de-servico'); revalidatePath('/estoque'); revalidatePath('/relatorios'); return { success: 'Faturamento estornado e estoque revertido.' };
+  revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`); revalidatePath('/ordens-de-servico'); revalidatePath('/estoque'); revalidatePath('/relatorios'); revalidatePath('/dashboard'); revalidatePath('/monitoramento'); return { success: 'Faturamento estornado e estoque revertido.' };
 }
 
 export async function addServiceOrderService(_: ServiceOrderActionState, formData: FormData): Promise<ServiceOrderActionState> {
@@ -213,6 +219,8 @@ export async function addServiceOrderNote(input: unknown): Promise<ServiceOrderB
     return { error: "Não foi possível salvar a anotação interna." };
   }
   revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`);
+  revalidatePath("/dashboard");
+  revalidatePath("/monitoramento");
   return { success: "Anotação interna adicionada." };
 }
 
@@ -222,6 +230,7 @@ function mapStatusConfigRpcError(message: string, fallback: string): string {
   if (message.includes("Acesso negado")) return "Você não possui permissão para configurar colunas de O.S.";
   if (message.includes("Já existe uma coluna ativa")) return "Já existe uma coluna ativa com esse nome.";
   if (message.includes("Status protegido")) return "Colunas operacionais protegidas não podem ser ocultadas.";
+  if (message.includes("ao menos uma coluna ativa")) return "Mantenha ao menos uma coluna ativa no quadro.";
   if (message.includes("entre 2 e 40")) return "O nome da coluna deve ter entre 2 e 40 caracteres.";
   if (message.includes("Cor de coluna inválida")) return "Selecione uma cor válida para a coluna.";
   if (message.includes("Unidade de negócio inválida") || message.includes("Assistência Técnica")) {
@@ -238,6 +247,8 @@ export async function loadMoreServiceOrders(input: {
   statusCode: string;
   offset: number;
   q?: string;
+  filtro?: BoardQuickFilter;
+  tecnico?: string;
 }): Promise<{ orders?: KanbanOrder[]; total?: number; hasMore?: boolean; error?: string }> {
   const parsed = loadMoreServiceOrdersSchema.safeParse(input);
   if (!parsed.success) {
@@ -278,6 +289,12 @@ export async function loadMoreServiceOrders(input: {
       statusRow.id,
       parsed.data.offset,
       parsed.data.q,
+      undefined,
+      {
+        statusCode: parsed.data.statusCode,
+        filtro: parsed.data.filtro,
+        tecnico: parsed.data.tecnico,
+      },
     );
     return result;
   } catch {
@@ -328,6 +345,7 @@ export async function saveServiceOrderStatusAction(input: {
 
   revalidatePath("/ordens-de-servico");
   revalidatePath("/dashboard");
+  revalidatePath("/monitoramento");
 
   return {
     status: {
@@ -384,6 +402,7 @@ export async function toggleServiceOrderStatusActiveAction(input: {
 
   revalidatePath("/ordens-de-servico");
   revalidatePath("/dashboard");
+  revalidatePath("/monitoramento");
 
   return {
     status: {
@@ -442,4 +461,55 @@ export async function reorderServiceOrderStatusesAction(input: {
   return {
     statuses: activeStatuses,
   };
+}
+
+export async function scheduleServiceOrderPickup(input: {
+  serviceOrderId: string;
+  pickupAt: string | null;
+  note?: string;
+}): Promise<{ success?: boolean; error?: string }> {
+  const parsed = scheduleServiceOrderPickupSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Data de agendamento inválida." };
+  }
+
+  const { current } = await getBusinessUnitContext();
+  if (!current || current.type !== "TECHNICAL_ASSISTANCE") {
+    return { error: "Selecione a unidade Assistência Técnica." };
+  }
+
+  if (!(await can({ businessUnitId: current.id }, "service_order.update"))) {
+    return { error: "Você não possui permissão para agendar retiradas." };
+  }
+
+  let normalizedIso: string | undefined;
+  if (parsed.data.pickupAt) {
+    const raw = parsed.data.pickupAt;
+    const withOffset = /(?:Z|[+-]\d{2}:\d{2})$/i.test(raw) ? raw : `${raw}-03:00`;
+    const date = new Date(withOffset);
+    if (Number.isNaN(date.getTime())) {
+      return { error: "Horário de retirada inválido." };
+    }
+    normalizedIso = date.toISOString();
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("schedule_service_order_pickup", {
+    p_service_order_id: parsed.data.serviceOrderId,
+    p_pickup_at: normalizedIso,
+    p_note: parsed.data.note ?? undefined,
+  });
+
+  if (error) {
+    if (error.message.includes("Acesso negado")) {
+      return { error: "Você não possui permissão para agendar retiradas." };
+    }
+    return { error: "Não foi possível salvar o agendamento de retirada." };
+  }
+
+  revalidatePath("/dashboard");
+  revalidatePath("/monitoramento");
+  revalidatePath("/ordens-de-servico");
+  revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`);
+  return { success: true };
 }

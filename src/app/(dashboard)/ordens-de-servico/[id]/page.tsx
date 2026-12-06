@@ -19,6 +19,9 @@ import {
 } from "@/features/service-orders/operations-forms";
 import { ServiceOrderDocumentForm } from "@/features/service-orders/document-form";
 import { ServiceOrderBillingForm, ServiceOrderRefundForm } from "@/features/service-orders/billing-form";
+import { PickupScheduleCard } from "@/features/service-orders/pickup-schedule-card";
+import { PublicTrackingCard } from "@/features/service-orders/public-tracking-card";
+import { isReadyStatus } from "@/features/service-orders/dashboard-config";
 import { getMyPermissionSet, requireAccess } from "@/lib/access";
 
 type Status = { id: string; code: string; name: string; color: string };
@@ -465,6 +468,29 @@ export default async function ServiceOrderDetailPage({
               </Link>
             )}
           </Card>
+          {isReadyStatus(currentStatus.code) && (
+            <PickupScheduleCard
+              serviceOrderId={id}
+              orderNumber={order.number}
+              customerName={customer.name}
+              customerPhone={customer.phone}
+              customerWhatsapp={customer.whatsapp}
+              equipmentName={order.equipment_name}
+              initialPickupAt={order.pickup_scheduled_at}
+              publicToken={order.public_token}
+              canUpdate={canUpdate}
+            />
+          )}
+          {order.public_token && (
+            <PublicTrackingCard
+              token={order.public_token}
+              orderNumber={order.number}
+              customerName={customer.name}
+              customerPhone={customer.phone}
+              customerWhatsapp={customer.whatsapp}
+              equipmentName={order.equipment_name}
+            />
+          )}
         </div>
       </div>
     </>

@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockBack, mockPush, mockPathname } = vi.hoisted(() => ({
+const { mockBack, mockPush, mockPathname, mockLogout } = vi.hoisted(() => ({
   mockBack: vi.fn(),
   mockPush: vi.fn(),
   mockPathname: vi.fn(() => "/clientes/123"),
+  mockLogout: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -13,7 +14,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/features/auth/actions", () => ({
-  logout: vi.fn(),
+  logout: mockLogout,
 }));
 
 import { AppHeader } from "@/components/layouts/app-header";
@@ -32,6 +33,7 @@ const techUnit: BusinessUnit = {
 beforeEach(() => {
   mockBack.mockReset();
   mockPush.mockReset();
+  mockLogout.mockReset();
   mockPathname.mockReturnValue("/clientes/123");
 });
 
@@ -89,7 +91,7 @@ describe("AppHeader dropdowns e navegação de volta", () => {
     Object.defineProperty(window.history, "length", { configurable: true, value: originalHistoryLength });
   });
 
-  it("oculta grupos vazios, Gestão e Configurações para ATENDENTE e TECNICO mantendo Início", () => {
+  it("oculta itens bloqueados em Gestão e Configurações para ATENDENTE e TECNICO mantendo Início", () => {
     const { rerender } = render(
       <AppHeader
         name="Atendente Teste"
@@ -102,8 +104,13 @@ describe("AppHeader dropdowns e navegação de volta", () => {
     expect(screen.getByRole("link", { name: /Início/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Atendimento/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Operação/i })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Gestão/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Gestão/i })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Config\./i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Gestão/i }));
+    expect(screen.getByRole("menuitem", { name: /Monitoramento/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /^Relatórios$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Auditoria/i })).not.toBeInTheDocument();
 
     rerender(
       <AppHeader
@@ -117,11 +124,69 @@ describe("AppHeader dropdowns e navegação de volta", () => {
     fireEvent.click(screen.getByRole("button", { name: /Atendimento/i }));
     expect(screen.getByRole("menuitem", { name: /Ordens de serviço/i })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Nova O\.S\./i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Gestão/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Gestão/i })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Config\./i })).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("button", { name: /Gestão/i }));
+    expect(screen.getByRole("menuitem", { name: /Monitoramento/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /^Relatórios$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Auditoria/i })).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("button", { name: /Abrir menu/i }));
-    expect(screen.queryByText(/^Gestão$/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Relatórios/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Configurações/i })).not.toBeInTheDocument();
+  });
+
+  it("não desmonta o formulário de Sair antes do envio da action de logout", async () => {
+    render(
+      <AppHeader
+        name="Igor Polaci"
+        organization="MH Informática e Celulares"
+        currentUnit={techUnit}
+        permissions={ROLE_DEFAULT_PERMISSIONS.ADMIN}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Igor Polaci/i }));
+    const sairBtn = screen.getByRole("menuitem", { name: /Sair/i });
+    expect(sairBtn).toHaveAttribute("type", "submit");
+
+    fireEvent.click(sairBtn);
+    expect(screen.getByRole("menuitem", { name: /Sair/i })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(mockLogout).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("oculta a opção Trocar negócio no desktop e no mobile quando canSwitchUnit é falso", () => {
+    const { rerender } = render(
+      <AppHeader
+        name="Atendente Teste"
+        organization="MH Informática e Celulares"
+        currentUnit={techUnit}
+        permissions={ROLE_DEFAULT_PERMISSIONS.ATENDENTE}
+        canSwitchUnit={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Atendente Teste/i }));
+    expect(screen.queryByRole("menuitem", { name: /Trocar negócio/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Abrir menu/i }));
+    expect(screen.queryByRole("link", { name: /Trocar negócio/i })).not.toBeInTheDocument();
+
+    rerender(
+      <AppHeader
+        name="Atendente Teste"
+        organization="MH Informática e Celulares"
+        currentUnit={techUnit}
+        permissions={ROLE_DEFAULT_PERMISSIONS.ATENDENTE}
+        canSwitchUnit
+      />,
+    );
+
+    expect(screen.getByRole("menuitem", { name: /Trocar negócio/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Trocar negócio/i })).toBeInTheDocument();
   });
 });

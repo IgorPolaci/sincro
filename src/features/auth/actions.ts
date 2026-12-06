@@ -27,6 +27,27 @@ const firstAccessPasswordSchema = z
     message: "As senhas não conferem.",
     path: ["confirmation"],
   });
+async function redirectAfterAuth(supabase: Awaited<ReturnType<typeof createClient>>): Promise<never> {
+  const { data: units } = await supabase
+    .from("business_units")
+    .select("id")
+    .eq("active", true)
+    .order("type");
+
+  if (units && units.length === 1) {
+    (await cookies()).set("sincro_business_unit", units[0].id, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+    redirect("/dashboard");
+  }
+
+  redirect("/selecionar-negocio");
+}
+
 export async function login(_:AuthState,formData:FormData):Promise<AuthState>{
   if(!isSupabaseConfigured()) return {error:"Configure as variáveis do Supabase antes de entrar."};
   const parsed=loginSchema.safeParse(Object.fromEntries(formData)); if(!parsed.success)return {error:parsed.error.issues[0]?.message};
@@ -34,7 +55,8 @@ export async function login(_:AuthState,formData:FormData):Promise<AuthState>{
   const supabase=await createClient(); const {error}=await supabase.auth.signInWithPassword(parsed.data);
   const requestHeaders=await headers();const ip=requestHeaders.get('x-forwarded-for')?.split(',')[0]?.trim();const agent=requestHeaders.get('user-agent')??undefined;
   if(error){await recordAuthEvent(parsed.data.email,'LOGIN_FAILED',ip,agent);return {error:"E-mail ou senha inválidos."};}
-  await recordAuthEvent(parsed.data.email,'LOGIN',ip,agent);redirect("/selecionar-negocio");
+  await recordAuthEvent(parsed.data.email,'LOGIN',ip,agent);
+  return redirectAfterAuth(supabase);
 }
 export async function logout(){const supabase=await createClient();await supabase.auth.signOut();(await cookies()).delete('sincro_business_unit');redirect("/login");}
 export async function requestPasswordReset(formData:FormData):Promise<void>{
@@ -69,5 +91,5 @@ export async function completeFirstAccessPassword(_: PasswordState, formData: Fo
     return { error: "Senha alterada, mas não foi possível liberar o acesso. Tente novamente." };
   }
 
-  redirect("/selecionar-negocio");
+  return redirectAfterAuth(supabase);
 }

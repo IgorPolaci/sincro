@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BOARD_QUICK_FILTER_IDS } from "@/features/service-orders/dashboard-config";
 
 const optionalText=(max:number)=>z.string().trim().max(max).optional().transform(value=>value||undefined);
 
@@ -36,6 +37,8 @@ export const loadMoreServiceOrdersSchema = z.object({
   statusCode: z.string().trim().regex(/^[A-Z0-9_]+$/),
   offset: z.number().int().min(0).max(50000),
   q: z.string().trim().max(120).optional().default(""),
+  filtro: z.enum(BOARD_QUICK_FILTER_IDS).optional(),
+  tecnico: z.union([z.uuid(), z.literal("none")]).optional(),
 });
 
 export const saveServiceOrderStatusSchema = z.object({
@@ -90,5 +93,19 @@ export const serviceOrderBillingSchema=z.object({
   payments:z.array(z.object({method:z.enum(['CASH','PIX','CREDIT_CARD','DEBIT_CARD','BANK_TRANSFER','BOLETO','OTHER']),amount:z.number().positive(),reference:optionalText(200)})).max(20),
 });
 export const serviceOrderRefundSchema=z.object({serviceOrderId:z.uuid(),reason:z.string().trim().min(5).max(500),cashSessionId:z.union([z.uuid(),z.literal('')]).optional().transform(value=>value||null)});
+
+export const scheduleServiceOrderPickupSchema = z.object({
+  serviceOrderId: z.uuid(),
+  pickupAt: z
+    .union([
+      z.iso.datetime({ offset: true }),
+      z.iso.datetime({ local: true }),
+      z.literal(""),
+      z.null(),
+    ])
+    .optional()
+    .transform((value) => (value ? value : null)),
+  note: optionalText(300),
+});
 
 export type ServiceOrderInput=z.input<typeof serviceOrderSchema>;

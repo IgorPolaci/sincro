@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
+  Activity,
   BarChart3,
+  Bell,
+  CheckCircle2,
   ChevronDown,
   ClipboardList,
   Headphones,
@@ -18,12 +21,14 @@ import {
   ShieldCheck,
   ShoppingCart,
   Store,
+  Tv,
   Users,
   Warehouse,
   Wrench,
   X,
 } from "lucide-react";
 import { logout } from "@/features/auth/actions";
+import { MhLogo } from "@/components/brand/mh-logo";
 import { BRAND_NAME } from "@/lib/brand";
 import type { BusinessUnit } from "@/lib/business-units";
 import type { Permission } from "@/lib/permission-catalog";
@@ -37,10 +42,15 @@ import {
   type MenuIconName,
 } from "@/lib/route-access";
 import { cn } from "@/lib/utils";
+import {
+  countCriticalAlerts,
+  type DashboardAlert,
+} from "@/features/service-orders/dashboard-utils";
 
 const ICONS: Record<MenuIconName, typeof Home> = {
   Headphones,
   Wrench,
+  Activity,
   ClipboardList,
   Users,
   Warehouse,
@@ -57,19 +67,30 @@ export function AppHeader({
   organization,
   currentUnit,
   permissions,
+  canSwitchUnit = true,
+  alerts = [],
 }: {
   name: string;
   organization: string;
   currentUnit: BusinessUnit | null;
   permissions: readonly Permission[];
+  canSwitchUnit?: boolean;
+  alerts?: ReadonlyArray<DashboardAlert>;
 }) {
   const path = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const headerRef = useRef<HTMLElement>(null);
-  const rawGroups = currentUnit?.type === "STORE_DELIVERY" ? DELIVERY_MENU : ASSISTANCE_MENU;
+  const lastAlertRefreshRef = useRef(0);
+  const isDelivery = currentUnit?.type === "STORE_DELIVERY";
+  const rawGroups = isDelivery ? DELIVERY_MENU : ASSISTANCE_MENU;
   const groups = filterMenuGroups(rawGroups, permissions);
   const showSettings = canAccessRoute(HEADER_SETTINGS_HREF, permissions);
+  const showAlerts = !isDelivery && canAccessRoute("/ordens-de-servico", permissions);
+  const showTvMode = !isDelivery && canAccessRoute("/tv", permissions);
+  const criticalCount = countCriticalAlerts(alerts);
+  const badgeLabel = criticalCount > 9 ? "9+" : String(criticalCount);
 
   useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
@@ -91,21 +112,44 @@ export function AppHeader({
     };
   }, []);
 
+  // ALERT_REFRESH: atualiza alertas ao retornar à aba (máx 1x/min) apenas na Assistência
+  useEffect(() => {
+    if (!showAlerts) return;
+    function handleVisibilityChange() {
+      if (document.visibilityState !== "visible") return;
+      const nowMs = Date.now();
+      if (nowMs - lastAlertRefreshRef.current < 60000) return;
+      lastAlertRefreshRef.current = nowMs;
+      if (typeof (router as { refresh?: () => void })?.refresh === "function") {
+        (router as { refresh: () => void }).refresh();
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [router, showAlerts]);
+
   const closeMenu = () => setOpenMenu(null);
   const toggleMenu = (key: string) => setOpenMenu((current) => (current === key ? null : key));
   const profileMenuOpen = openMenu === "__profile__";
+  const alertsMenuOpen = openMenu === "__alerts__";
 
   return (
     <header ref={headerRef} className="app-topbar print:hidden">
-      <div className="flex h-[54px] items-center gap-2 px-4 lg:px-5">
+      <div className={cn("flex items-center gap-2 px-4 lg:px-5", isDelivery ? "h-[54px]" : "h-14")}>
         <Link
           href="/dashboard"
           onClick={closeMenu}
-          className="mr-2 flex shrink-0 items-center gap-2 font-black tracking-tight text-white"
+          className="mr-2 flex shrink-0 items-center gap-2.5 font-black tracking-tight text-white"
         >
-          <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-[#ff3b30] text-[#ff3b30]">
-            <MessageCircleMore className="h-4 w-4" />
-          </span>
+          {isDelivery ? (
+            <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-[#ff3b30] text-[#ff3b30]">
+              <MessageCircleMore className="h-4 w-4" />
+            </span>
+          ) : (
+            <MhLogo variant="mark" size={36} priority />
+          )}
           <span className="hidden text-sm font-bold tracking-tight whitespace-nowrap sm:inline">{BRAND_NAME}</span>
         </Link>
         <nav className="hidden h-full items-center gap-1 lg:flex" aria-label="Navegação principal">
@@ -122,6 +166,63 @@ export function AppHeader({
           ))}
         </nav>
         <div className="ml-auto hidden h-full items-center gap-2 lg:flex">
+          {showAlerts && (
+            <div className="relative h-full">
+              <button
+                type="button"
+                aria-label="Alertas da assistência"
+                aria-expanded={alertsMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => toggleMenu("__alerts__")}
+                className="relative flex h-full cursor-pointer items-center justify-center rounded-lg px-2 text-slate-300 hover:bg-white/5 hover:text-white"
+              >
+                <Bell className="h-4 w-4" />
+                {criticalCount > 0 && (
+                  <span className="bg-primary absolute top-2.5 right-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-4 font-bold text-white tabular-nums">
+                    {badgeLabel}
+                  </span>
+                )}
+              </button>
+              {alertsMenuOpen && (
+                <div className="app-dropdown right-0 w-80" role="menu">
+                  <div className="border-b border-white/8 px-3 py-2.5">
+                    <p className="text-xs font-bold tracking-wide text-white uppercase">
+                      Alertas da bancada
+                    </p>
+                  </div>
+                  {alerts.length === 0 ? (
+                    <div className="flex items-center gap-2 px-3 py-4 text-xs text-slate-400">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                      <span>Tudo em dia</span>
+                    </div>
+                  ) : (
+                    <div className="max-h-80 overflow-y-auto py-1">
+                      {alerts.map((alert) => (
+                        <Link
+                          key={alert.id}
+                          href={alert.href}
+                          onClick={closeMenu}
+                          className="app-dropdown-item"
+                          role="menuitem"
+                        >
+                          <span
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              alert.severity === "red"
+                                ? "bg-red-400"
+                                : alert.severity === "amber"
+                                  ? "bg-amber-400"
+                                  : "bg-cyan-400"
+                            }`}
+                          />
+                          <span className="text-xs font-medium text-slate-200">{alert.text}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {showSettings && (
             <>
               <TopLink
@@ -142,7 +243,12 @@ export function AppHeader({
               onClick={() => toggleMenu("__profile__")}
               className="flex h-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left hover:bg-white/5"
             >
-              <span className="relative grid h-8 w-8 place-items-center rounded-full bg-[#ff3b30] text-sm font-bold text-white">
+              <span
+                className={cn(
+                  "relative grid h-8 w-8 place-items-center rounded-full text-sm font-bold text-white",
+                  isDelivery ? "bg-[#ff3b30]" : "bg-primary",
+                )}
+              >
                 {name.slice(0, 1).toUpperCase()}
                 <span className="absolute right-0 bottom-0 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-[#090d17]" />
               </span>
@@ -162,12 +268,20 @@ export function AppHeader({
                     {currentUnit?.type === "STORE_DELIVERY" ? "Loja e Delivery" : "Assistência Técnica"}
                   </p>
                 </div>
-                <Link href="/selecionar-negocio" onClick={closeMenu} className="app-dropdown-item" role="menuitem">
-                  <Repeat2 />
-                  Trocar negócio
-                </Link>
+                {showTvMode && (
+                  <Link href="/tv" onClick={closeMenu} className="app-dropdown-item" role="menuitem">
+                    <Tv />
+                    Abrir modo TV
+                  </Link>
+                )}
+                {canSwitchUnit && (
+                  <Link href="/selecionar-negocio" onClick={closeMenu} className="app-dropdown-item" role="menuitem">
+                    <Repeat2 />
+                    Trocar negócio
+                  </Link>
+                )}
                 <form action={logout}>
-                  <button onClick={closeMenu} className="app-dropdown-item w-full text-red-300" role="menuitem">
+                  <button type="submit" className="app-dropdown-item w-full cursor-pointer text-red-300" role="menuitem">
                     <LogOut />
                     Sair
                   </button>
@@ -185,6 +299,7 @@ export function AppHeader({
           {mobileOpen ? <X /> : <Menu />}
         </button>
       </div>
+      {!isDelivery && <div className="mh-divider" />}
       {mobileOpen && (
         <nav className="max-h-[calc(100vh-54px)] overflow-y-auto border-t border-white/8 bg-[#090d17] p-3 lg:hidden">
           <MobileLink href="/dashboard" label="Início" icon={Home} close={() => setMobileOpen(false)} />
@@ -203,6 +318,47 @@ export function AppHeader({
             </div>
           ))}
           <div className="mt-4 border-t border-white/8 pt-3">
+            {showAlerts && (
+              <div className="mb-3 rounded-xl border border-white/8 bg-white/[0.02] p-2">
+                <p className="px-2 pb-1 text-[10px] font-bold tracking-[.18em] text-slate-500 uppercase">
+                  Alertas {criticalCount > 0 ? `(${badgeLabel})` : ""}
+                </p>
+                {alerts.length === 0 ? (
+                  <p className="flex items-center gap-2 px-2 py-1.5 text-xs text-slate-400">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                    Tudo em dia
+                  </p>
+                ) : (
+                  alerts.map((alert) => (
+                    <Link
+                      key={alert.id}
+                      href={alert.href}
+                      onClick={() => setMobileOpen(false)}
+                      className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-slate-200 hover:bg-white/5"
+                    >
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          alert.severity === "red"
+                            ? "bg-red-400"
+                            : alert.severity === "amber"
+                              ? "bg-amber-400"
+                              : "bg-cyan-400"
+                        }`}
+                      />
+                      <span>{alert.text}</span>
+                    </Link>
+                  ))
+                )}
+              </div>
+            )}
+            {showTvMode && (
+              <MobileLink
+                href="/tv"
+                label="Abrir modo TV"
+                icon={Tv}
+                close={() => setMobileOpen(false)}
+              />
+            )}
             {showSettings && (
               <MobileLink
                 href={HEADER_SETTINGS_HREF}
@@ -211,14 +367,16 @@ export function AppHeader({
                 close={() => setMobileOpen(false)}
               />
             )}
-            <MobileLink
-              href="/selecionar-negocio"
-              label="Trocar negócio"
-              icon={Repeat2}
-              close={() => setMobileOpen(false)}
-            />
+            {canSwitchUnit && (
+              <MobileLink
+                href="/selecionar-negocio"
+                label="Trocar negócio"
+                icon={Repeat2}
+                close={() => setMobileOpen(false)}
+              />
+            )}
             <form action={logout}>
-              <button className="app-mobile-link w-full text-red-300">
+              <button type="submit" className="app-mobile-link w-full cursor-pointer text-red-300">
                 <LogOut />
                 Sair
               </button>

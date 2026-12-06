@@ -1,4 +1,5 @@
 import type { ServiceOrderStatusColor } from "@/lib/validations/service-order";
+import type { BoardQuickFilter, FunnelGroupId } from "./dashboard-config";
 
 export const KANBAN_COLUMN_PAGE_SIZE = 40;
 export const LIST_PAGE_SIZE = 25;
@@ -7,14 +8,7 @@ export const BOARD_VIEW_STORAGE_KEY = "sincro:os-board-view";
 
 export type BoardViewMode = "kanban" | "list";
 
-export const PROTECTED_STATUS_CODES = [
-  "ORCAMENTO_PENDENTE",
-  "AGUARDANDO_RETIRADA",
-  "FATURADO",
-  "ESTORNADO",
-  "CANCELADO",
-  "FECHADO",
-] as const;
+export const PROTECTED_STATUS_CODES = [] as const;
 
 export const BLOCKED_BOARD_DROP_CODES = ["FATURADO", "ESTORNADO"] as const;
 
@@ -42,6 +36,9 @@ export type KanbanOrder = {
   customer_document: string | null;
   assigned_technician_id: string | null;
   assigned_technician_name: string | null;
+  estimated_delivery_at?: string | null;
+  pickup_scheduled_at?: string | null;
+  is_warranty?: boolean;
 };
 
 export type StatusColorPaletteEntry = {
@@ -257,6 +254,9 @@ export function buildBoardHref(params: {
   view?: BoardViewMode;
   q?: string;
   status?: string;
+  grupo?: FunnelGroupId;
+  filtro?: BoardQuickFilter;
+  tecnico?: string;
   page?: number;
 }): string {
   const search = new URLSearchParams();
@@ -268,6 +268,15 @@ export function buildBoardHref(params: {
   }
   if (params.status && params.status.trim()) {
     search.set("status", params.status.trim());
+  }
+  if (params.grupo) {
+    search.set("grupo", params.grupo);
+  }
+  if (params.filtro) {
+    search.set("filtro", params.filtro);
+  }
+  if (params.tecnico && params.tecnico.trim()) {
+    search.set("tecnico", params.tecnico.trim());
   }
   if (params.page && params.page > 1) {
     search.set("page", String(params.page));

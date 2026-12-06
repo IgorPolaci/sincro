@@ -18,7 +18,7 @@ export async function updateSession(request: NextRequest) {
   });
   const { data: { user } } = await supabase.auth.getUser();
   const isAuthRoute = request.nextUrl.pathname.startsWith("/login") || request.nextUrl.pathname.startsWith("/recuperar-senha") || request.nextUrl.pathname.startsWith("/redefinir-senha") || request.nextUrl.pathname.startsWith("/auth/confirm");
-  const isPublicRoute = isAuthRoute || request.nextUrl.pathname.startsWith("/loja/") || request.nextUrl.pathname.startsWith("/pedido/") || request.nextUrl.pathname === "/api/health";
+  const isPublicRoute = isAuthRoute || request.nextUrl.pathname.startsWith("/loja/") || request.nextUrl.pathname.startsWith("/pedido/") || request.nextUrl.pathname.startsWith("/acompanhar/") || request.nextUrl.pathname === "/api/health";
   if (!user && !isPublicRoute) return NextResponse.redirect(new URL("/login", request.url));
   if (user && isAuthRoute) return NextResponse.redirect(new URL("/dashboard", request.url));
   return response;

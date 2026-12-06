@@ -58,13 +58,13 @@ describe("board-utils", () => {
     expect(reorderStatusIds(["a", "b", "c"], 0, -1)).toEqual(["a", "b", "c"]);
   });
 
-  it("protege os 6 códigos operacionais obrigatórios", () => {
-    expect(isProtectedStatusCode("ORCAMENTO_PENDENTE")).toBe(true);
-    expect(isProtectedStatusCode("AGUARDANDO_RETIRADA")).toBe(true);
-    expect(isProtectedStatusCode("FATURADO")).toBe(true);
-    expect(isProtectedStatusCode("ESTORNADO")).toBe(true);
-    expect(isProtectedStatusCode("CANCELADO")).toBe(true);
-    expect(isProtectedStatusCode("FECHADO")).toBe(true);
+  it("não bloqueia nenhuma coluna do Kanban como obrigatória", () => {
+    expect(isProtectedStatusCode("ORCAMENTO_PENDENTE")).toBe(false);
+    expect(isProtectedStatusCode("AGUARDANDO_RETIRADA")).toBe(false);
+    expect(isProtectedStatusCode("FATURADO")).toBe(false);
+    expect(isProtectedStatusCode("ESTORNADO")).toBe(false);
+    expect(isProtectedStatusCode("CANCELADO")).toBe(false);
+    expect(isProtectedStatusCode("FECHADO")).toBe(false);
     expect(isProtectedStatusCode("CUSTOM_AGUARDANDO_PECA")).toBe(false);
   });
 
@@ -121,6 +121,16 @@ describe("board-utils", () => {
     expect(resolveBoardView("kanban", "list")).toBe("kanban");
     expect(buildBoardHref({ view: "list", q: "iphone", status: "EM_REPARO", page: 2 })).toBe(
       "/ordens-de-servico?view=list&q=iphone&status=EM_REPARO&page=2",
+    );
+    expect(
+      buildBoardHref({
+        view: "list",
+        grupo: "em_reparo",
+        filtro: "late",
+        tecnico: "11111111-1111-4111-8111-111111111111",
+      }),
+    ).toBe(
+      "/ordens-de-servico?view=list&grupo=em_reparo&filtro=late&tecnico=11111111-1111-4111-8111-111111111111",
     );
   });
 });

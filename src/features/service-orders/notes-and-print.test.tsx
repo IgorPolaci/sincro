@@ -258,7 +258,7 @@ describe("O.S.: anotações internas e visualização de ficha para impressão",
 
     expect(screen.getByLabelText("Via Interna")).toBeInTheDocument();
     expect(screen.getByLabelText("Via Cliente")).toBeInTheDocument();
-    expect(screen.getAllByText("MH")).toHaveLength(2);
+    expect(screen.getAllByRole("img", { name: "MH Informática e Celulares" })).toHaveLength(2);
     expect(screen.getByRole("img", { name: /Diagrama/i })).toBeInTheDocument();
     expect(screen.getAllByText("João Vitor Lima")).toHaveLength(2);
     expect(screen.getByText("Nardina Rodrigues Johansen")).toBeInTheDocument();

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, Award, Download, PackageMinus, Receipt, ShoppingBag, TrendingUp } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, Award, Download, PackageMinus, Receipt, ShoppingBag, TrendingUp, Wrench } from "lucide-react";
 import { z } from "zod";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -23,7 +23,8 @@ import {
   type ReportServiceOrderStatusHistory,
 } from "@/features/reports/calculate";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { requireAccess } from "@/lib/access";
+import { getMyPermissions, requireAccess } from "@/lib/access";
+import { canAccessRoute } from "@/lib/route-access";
 import { createClient } from "@/lib/supabase/server";
 import { formatCurrency } from "@/lib/utils";
 
@@ -59,10 +60,12 @@ export default async function ReportsPage({
   const from = parsed.from ?? startDefault;
   const to = parsed.to ?? todayLocal;
 
-  const [supabase, { current, units }] = await Promise.all([
+  const [supabase, { current, units }, grantedPermissions] = await Promise.all([
     createClient(),
     getBusinessUnitContext(),
+    getMyPermissions(),
   ]);
+  const canViewMonitoring = canAccessRoute("/monitoramento", grantedPermissions);
 
   const reportScope = resolveAuthorizedReportScope({
     scope: "current",
@@ -377,6 +380,52 @@ export default async function ReportsPage({
           </button>
         </form>
       </Card>
+
+      {isAssistance && (
+        <div className={`grid gap-4 ${canViewMonitoring ? "lg:grid-cols-2" : ""}`}>
+          <Link href={`/relatorios/assistencia?${params}`} className="block transition hover:opacity-95">
+            <Card className="border-primary/30 bg-primary/5 flex h-full items-center justify-between gap-4 p-5">
+              <div className="flex items-center gap-3">
+                <span className="border-primary/30 bg-primary/10 text-primary inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border">
+                  <Wrench className="h-5 w-5" />
+                </span>
+                <div>
+                  <h2 className="text-foreground font-semibold">Relatórios da Assistência Técnica</h2>
+                  <p className="text-muted text-sm">
+                    Pontualidade, tempo por etapa, garantia, defeitos, orçamentos, lucro e reposição.
+                  </p>
+                </div>
+              </div>
+              <span className="text-primary inline-flex items-center gap-1 text-sm font-semibold whitespace-nowrap">
+                Abrir painel
+                <ArrowRight className="h-4 w-4" />
+              </span>
+            </Card>
+          </Link>
+
+          {canViewMonitoring && (
+            <Link href="/monitoramento" className="block transition hover:opacity-95">
+              <Card className="border-border bg-surface-elevated/40 flex h-full items-center justify-between gap-4 p-5">
+                <div className="flex items-center gap-3">
+                  <span className="border-primary/30 bg-primary/10 text-primary inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border">
+                    <Activity className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h2 className="text-foreground font-semibold">Painel de Monitoramento</h2>
+                    <p className="text-muted text-sm">
+                      Funil ao vivo, entregas, retiradas, triagem, travadas na bancada e peças em falta.
+                    </p>
+                  </div>
+                </div>
+                <span className="text-primary inline-flex items-center gap-1 text-sm font-semibold whitespace-nowrap">
+                  Monitorar
+                  <ArrowRight className="h-4 w-4" />
+                </span>
+              </Card>
+            </Link>
+          )}
+        </div>
+      )}
 
       {readFailure && (
         <Card className="border-red-200 bg-red-50 p-4 text-red-800">

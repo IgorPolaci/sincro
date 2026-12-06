@@ -8,7 +8,6 @@ import {
   ArrowUp,
   Check,
   EyeOff,
-  Lock,
   Pencil,
   Plus,
   RotateCcw,
@@ -28,7 +27,6 @@ import {
 import {
   STATUS_COLOR_PALETTE,
   getStatusColorStyle,
-  isProtectedStatusCode,
   reorderStatusIds,
   type KanbanStatus,
 } from "./board-utils";
@@ -141,6 +139,9 @@ export function ColumnSettings({
       }
       if (result.status) {
         setActiveStatuses((prev) =>
+          prev.map((item) => (item.id === statusId ? result.status! : item)),
+        );
+        setHiddenStatuses((prev) =>
           prev.map((item) => (item.id === statusId ? result.status! : item)),
         );
       }
@@ -317,9 +318,9 @@ export function ColumnSettings({
 
                 <ul className="space-y-2">
                   {activeStatuses.map((status, index) => {
-                    const isProtected = isProtectedStatusCode(status.code);
                     const colorStyle = getStatusColorStyle(status.color);
                     const isEditing = editingId === status.id;
+                    const isLastActive = activeStatuses.length <= 1;
 
                     return (
                       <li
@@ -327,68 +328,20 @@ export function ColumnSettings({
                         className="border-border bg-surface rounded-lg border px-3 py-2.5"
                       >
                         {isEditing ? (
-                          <div className="space-y-2.5">
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                              <input
-                                type="text"
-                                value={editName}
-                                onChange={(e) => setEditName(e.target.value)}
-                                maxLength={40}
-                                className="border-border bg-card text-foreground h-8 flex-1 rounded-md border px-2.5 text-sm outline-none"
-                              />
-                              <div className="flex items-center gap-1">
-                                {SERVICE_ORDER_STATUS_COLORS.map((colorKey) => {
-                                  const entry = STATUS_COLOR_PALETTE[colorKey];
-                                  return (
-                                    <button
-                                      key={colorKey}
-                                      type="button"
-                                      onClick={() => setEditColor(colorKey)}
-                                      title={entry.label}
-                                      aria-label={`Cor ${entry.label}`}
-                                      className={`border-border flex h-6 w-6 items-center justify-center rounded-full border ${
-                                        editColor === colorKey ? "ring-primary ring-2" : "opacity-75"
-                                      }`}
-                                    >
-                                      <span className={`h-3.5 w-3.5 rounded-full ${entry.dotClass}`} />
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                            <div className="flex justify-end gap-2">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                onClick={() => setEditingId(null)}
-                                className="h-7 px-2.5 text-xs"
-                              >
-                                Cancelar
-                              </Button>
-                              <Button
-                                type="button"
-                                disabled={isPending || editName.trim().length < 2}
-                                onClick={() => handleSaveEdit(status.id)}
-                                className="h-7 px-2.5 text-xs"
-                              >
-                                Salvar
-                              </Button>
-                            </div>
-                          </div>
+                          <ColumnInlineEditor
+                            editName={editName}
+                            editColor={editColor}
+                            isPending={isPending}
+                            onNameChange={setEditName}
+                            onColorChange={setEditColor}
+                            onCancel={() => setEditingId(null)}
+                            onSave={() => handleSaveEdit(status.id)}
+                          />
                         ) : (
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-2.5">
                               <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${colorStyle.dotClass}`} />
                               <span className="truncate text-sm font-medium">{status.name}</span>
-                              {isProtected && (
-                                <span
-                                  className="border-border bg-surface-elevated text-muted inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium"
-                                  title="Coluna operacional protegida: não pode ser ocultada"
-                                >
-                                  <Lock className="h-2.5 w-2.5" />
-                                  Protegida
-                                </span>
-                              )}
                             </div>
 
                             <div className="flex shrink-0 items-center gap-1">
@@ -419,18 +372,20 @@ export function ColumnSettings({
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                               </button>
-                              {!isProtected && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleActive(status, false)}
-                                  disabled={isPending}
-                                  aria-label={`Ocultar coluna ${status.name}`}
-                                  title="Ocultar coluna (somente sem O.S.)"
-                                  className="text-muted hover:bg-accent hover:text-red-300 rounded p-1.5"
-                                >
-                                  <EyeOff className="h-3.5 w-3.5" />
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleToggleActive(status, false)}
+                                disabled={isPending || isLastActive}
+                                aria-label={`Ocultar coluna ${status.name}`}
+                                title={
+                                  isLastActive
+                                    ? "Mantenha ao menos uma coluna ativa"
+                                    : "Ocultar coluna (somente sem O.S.)"
+                                }
+                                className="text-muted hover:bg-accent rounded p-1.5 hover:text-red-300 disabled:opacity-30"
+                              >
+                                <EyeOff className="h-3.5 w-3.5" />
+                              </button>
                             </div>
                           </div>
                         )}
@@ -449,25 +404,51 @@ export function ColumnSettings({
                   <ul className="space-y-2">
                     {hiddenStatuses.map((status) => {
                       const colorStyle = getStatusColorStyle(status.color);
+                      const isEditing = editingId === status.id;
                       return (
                         <li
                           key={status.id}
-                          className="border-border bg-surface/60 flex items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2"
+                          className="border-border bg-surface/60 rounded-lg border border-dashed px-3 py-2"
                         >
-                          <div className="flex min-w-0 items-center gap-2.5 opacity-80">
-                            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${colorStyle.dotClass}`} />
-                            <span className="truncate text-sm">{status.name}</span>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            disabled={isPending}
-                            onClick={() => handleToggleActive(status, true)}
-                            className="h-7 gap-1 px-2.5 text-xs"
-                          >
-                            <RotateCcw className="h-3 w-3" />
-                            Restaurar
-                          </Button>
+                          {isEditing ? (
+                            <ColumnInlineEditor
+                              editName={editName}
+                              editColor={editColor}
+                              isPending={isPending}
+                              onNameChange={setEditName}
+                              onColorChange={setEditColor}
+                              onCancel={() => setEditingId(null)}
+                              onSave={() => handleSaveEdit(status.id)}
+                            />
+                          ) : (
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-2.5 opacity-80">
+                                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${colorStyle.dotClass}`} />
+                                <span className="truncate text-sm">{status.name}</span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditing(status)}
+                                  disabled={isPending}
+                                  aria-label={`Editar coluna ${status.name}`}
+                                  className="text-muted hover:bg-accent hover:text-foreground rounded p-1.5"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  disabled={isPending}
+                                  onClick={() => handleToggleActive(status, true)}
+                                  className="h-7 gap-1 px-2.5 text-xs"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Restaurar
+                                </Button>
+                              </div>
+                            </div>
+                          )}
                         </li>
                       );
                     })}
@@ -479,5 +460,69 @@ export function ColumnSettings({
         </div>
       )}
     </>
+  );
+}
+
+function ColumnInlineEditor({
+  editName,
+  editColor,
+  isPending,
+  onNameChange,
+  onColorChange,
+  onCancel,
+  onSave,
+}: {
+  editName: string;
+  editColor: ServiceOrderStatusColor;
+  isPending: boolean;
+  onNameChange: (value: string) => void;
+  onColorChange: (value: ServiceOrderStatusColor) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <input
+          type="text"
+          value={editName}
+          onChange={(e) => onNameChange(e.target.value)}
+          maxLength={40}
+          className="border-border bg-card text-foreground h-8 flex-1 rounded-md border px-2.5 text-sm outline-none"
+        />
+        <div className="flex items-center gap-1">
+          {SERVICE_ORDER_STATUS_COLORS.map((colorKey) => {
+            const entry = STATUS_COLOR_PALETTE[colorKey];
+            return (
+              <button
+                key={colorKey}
+                type="button"
+                onClick={() => onColorChange(colorKey)}
+                title={entry.label}
+                aria-label={`Cor ${entry.label}`}
+                className={`border-border flex h-6 w-6 items-center justify-center rounded-full border ${
+                  editColor === colorKey ? "ring-primary ring-2" : "opacity-75"
+                }`}
+              >
+                <span className={`h-3.5 w-3.5 rounded-full ${entry.dotClass}`} />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onCancel} className="h-7 px-2.5 text-xs">
+          Cancelar
+        </Button>
+        <Button
+          type="button"
+          disabled={isPending || editName.trim().length < 2}
+          onClick={onSave}
+          className="h-7 px-2.5 text-xs"
+        >
+          Salvar
+        </Button>
+      </div>
+    </div>
   );
 }

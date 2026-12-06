@@ -10,12 +10,16 @@ import {
   buildBoardHref,
   type BoardViewMode,
 } from "./board-utils";
+import type { BoardQuickFilter, FunnelGroupId } from "./dashboard-config";
 
 type ViewToggleProps = {
   currentView: BoardViewMode;
   hasExplicitViewParam: boolean;
   q?: string;
   status?: string;
+  grupo?: FunnelGroupId;
+  filtro?: BoardQuickFilter;
+  tecnico?: string;
 };
 
 function savePreferredView(view: BoardViewMode) {
@@ -31,6 +35,9 @@ export function ViewToggle({
   hasExplicitViewParam,
   q,
   status,
+  grupo,
+  filtro,
+  tecnico,
 }: ViewToggleProps) {
   const router = useRouter();
 
@@ -43,15 +50,15 @@ export function ViewToggle({
     try {
       const stored = window.localStorage.getItem(BOARD_VIEW_STORAGE_KEY);
       if (stored === "list" && currentView !== "list") {
-        router.replace(buildBoardHref({ view: "list", q, status }));
+        router.replace(buildBoardHref({ view: "list", q, status, grupo, filtro, tecnico }));
       }
     } catch {
       // Ignore storage access failures
     }
-  }, [currentView, hasExplicitViewParam, q, router, status]);
+  }, [currentView, filtro, grupo, hasExplicitViewParam, q, router, status, tecnico]);
 
-  const kanbanHref = buildBoardHref({ view: "kanban", q, status });
-  const listHref = buildBoardHref({ view: "list", q, status });
+  const kanbanHref = buildBoardHref({ view: "kanban", q, status, grupo, filtro, tecnico });
+  const listHref = buildBoardHref({ view: "list", q, status, grupo, filtro, tecnico });
 
   return (
     <nav

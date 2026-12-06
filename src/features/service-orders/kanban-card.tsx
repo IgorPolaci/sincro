@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Clock, ExternalLink, History, Smartphone } from "lucide-react";
+import { CalendarClock, Clock, ExternalLink, History, Smartphone } from "lucide-react";
 import { cn, formatCurrency, formatTimeElapsed } from "@/lib/utils";
 import {
   getInitials,
@@ -10,6 +10,7 @@ import {
   type KanbanOrder,
   type KanbanStatus,
 } from "./board-utils";
+import { classifyPickup, formatHourSP } from "./dashboard-utils";
 
 type KanbanCardProps = {
   order: KanbanOrder;
@@ -34,6 +35,12 @@ export function KanbanCard({
 }: KanbanCardProps) {
   const colorStyle = getStatusColorStyle(statusColor);
   const technicianInitials = getInitials(order.assigned_technician_name);
+  const pickupState = order.pickup_scheduled_at
+    ? classifyPickup({
+        pickup_scheduled_at: order.pickup_scheduled_at,
+        status_code: order.status_code,
+      })
+    : "none";
 
   return (
     <article
@@ -86,6 +93,22 @@ export function KanbanCard({
           {order.imei ? ` · ${order.imei}` : ""}
         </span>
       </p>
+
+      {order.pickup_scheduled_at && pickupState !== "none" && (
+        <p
+          className={cn(
+            "mt-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+            pickupState === "overdue"
+              ? "bg-red-500/15 text-red-300"
+              : "bg-cyan-500/15 text-cyan-300",
+          )}
+          title="Retirada agendada"
+        >
+          <CalendarClock className="h-3 w-3 shrink-0" />
+          Retirada: {formatHourSP(order.pickup_scheduled_at)}
+          {pickupState === "overdue" ? " (atrasada)" : ""}
+        </p>
+      )}
 
       {/* Rodapé: tempo no status, avatar técnico, links e mover */}
       <div className="border-border/70 mt-2 flex items-center justify-between gap-1.5 border-t pt-1.5">

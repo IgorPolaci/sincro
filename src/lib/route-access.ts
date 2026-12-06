@@ -5,6 +5,7 @@ export type PermissionRequirement = Permission | readonly Permission[];
 export type MenuIconName =
   | "Headphones"
   | "Wrench"
+  | "Activity"
   | "ClipboardList"
   | "Users"
   | "Warehouse"
@@ -64,6 +65,18 @@ export const ASSISTANCE_MENU: readonly MenuGroupDef[] = [
     icon: "BarChart3",
     items: [
       { href: "/relatorios", label: "Relatórios", icon: "BarChart3" },
+      {
+        href: "/relatorios/assistencia",
+        label: "Relatórios da assistência",
+        icon: "BarChart3",
+        description: "Pontualidade, etapas, garantia e margem",
+      },
+      {
+        href: "/monitoramento",
+        label: "Monitoramento",
+        icon: "Activity",
+        description: "Filas vivas e gargalos da bancada",
+      },
       { href: "/auditoria", label: "Auditoria", icon: "ShieldCheck" },
     ],
   },
@@ -104,6 +117,8 @@ export const DELIVERY_MENU: readonly MenuGroupDef[] = [
 export const ROUTE_PERMISSIONS: Readonly<Record<string, PermissionRequirement>> = {
   "/ordens-de-servico/nova": "service_order.create",
   "/ordens-de-servico": "service_order.view",
+  "/monitoramento": "service_order.view",
+  "/tv": "service_order.view",
   "/clientes/novo": "customer.create",
   "/clientes": "customer.view",
   "/produtos/novo": "product.create",
@@ -122,8 +137,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, PermissionRequirement>> 
   "/caixa": "cash.view",
   "/financeiro/fluxo-de-caixa": ["finance.view", "cash.view"],
   "/financeiro": "finance.view",
+  "/relatorios/assistencia": "report.view",
   "/relatorios": "report.view",
+  "/api/relatorios/assistencia": "report.view",
   "/api/relatorios/vendas.csv": "report.view",
+  "/api/assistencia/retiradas.csv": "report.view",
   "/auditoria": "audit.view",
   "/configuracoes/usuarios": "user.manage",
   "/configuracoes": "settings.manage",

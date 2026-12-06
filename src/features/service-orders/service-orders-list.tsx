@@ -14,6 +14,7 @@ import {
   type KanbanOrder,
   type KanbanStatus,
 } from "./board-utils";
+import type { BoardQuickFilter, FunnelGroupId } from "./dashboard-config";
 
 type ServiceOrdersListProps = {
   orders: KanbanOrder[];
@@ -22,6 +23,9 @@ type ServiceOrdersListProps = {
   page: number;
   q: string;
   statusFilter?: string;
+  grupo?: FunnelGroupId;
+  filtro?: BoardQuickFilter;
+  tecnico?: string;
 };
 
 export function ServiceOrdersList({
@@ -31,6 +35,9 @@ export function ServiceOrdersList({
   page,
   q,
   statusFilter,
+  grupo,
+  filtro,
+  tecnico,
 }: ServiceOrdersListProps) {
   const router = useRouter();
   const statusByCode = new Map(statuses.map((s) => [s.code, s]));
@@ -41,8 +48,8 @@ export function ServiceOrdersList({
         <EmptyState
           title="Nenhuma ordem de serviço encontrada"
           description={
-            q || statusFilter
-              ? "Tente ajustar o termo de busca ou limpar o filtro de status."
+            q || statusFilter || grupo || filtro || tecnico
+              ? "Tente ajustar o termo de busca ou limpar os filtros ativos."
               : "Abra uma nova O.S. para iniciar o atendimento na Assistência Técnica."
           }
         />
@@ -193,7 +200,13 @@ export function ServiceOrdersList({
         total={total}
         pageSize={LIST_PAGE_SIZE}
         q={q || undefined}
-        extraParams={{ view: "list", status: statusFilter }}
+        extraParams={{
+          view: "list",
+          status: statusFilter,
+          grupo,
+          filtro,
+          tecnico,
+        }}
       />
     </Card>
   );

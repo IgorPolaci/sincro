@@ -34,6 +34,7 @@ export type Database = {
           supplier_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           business_unit_id: string
@@ -139,6 +140,7 @@ export type Database = {
           status: Database["public"]["Enums"]["receivable_status"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           business_unit_id: string
@@ -219,6 +221,7 @@ export type Database = {
           user_agent: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           created_at?: string
@@ -275,6 +278,7 @@ export type Database = {
           storage_path: string | null
           type: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error_message?: string | null
@@ -319,6 +323,7 @@ export type Database = {
           organization_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -355,10 +360,11 @@ export type Database = {
           id: string
           name: string
           organization_id: string
-          settings: Json
+          settings: NonNullable<Json>
           type: Database["public"]["Enums"]["business_unit_type"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           code: string
@@ -366,7 +372,7 @@ export type Database = {
           id?: string
           name: string
           organization_id: string
-          settings?: Json
+          settings?: NonNullable<Json>
           type: Database["public"]["Enums"]["business_unit_type"]
           updated_at?: string
         }
@@ -377,7 +383,7 @@ export type Database = {
           id?: string
           name?: string
           organization_id?: string
-          settings?: Json
+          settings?: NonNullable<Json>
           type?: Database["public"]["Enums"]["business_unit_type"]
           updated_at?: string
         }
@@ -406,6 +412,7 @@ export type Database = {
           reference_type: string | null
           type: Database["public"]["Enums"]["cash_movement_type"]
         }
+        ComputedFields: never
         Insert: {
           amount: number
           business_unit_id: string
@@ -489,6 +496,7 @@ export type Database = {
           organization_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           business_unit_id: string
@@ -548,6 +556,7 @@ export type Database = {
           organization_id: string
           status: Database["public"]["Enums"]["cash_session_status"]
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           cash_register_id: string
@@ -634,6 +643,7 @@ export type Database = {
           required: boolean
           template_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           label: string
@@ -677,6 +687,7 @@ export type Database = {
           organization_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -712,6 +723,68 @@ export type Database = {
           },
         ]
       }
+      checkout_attempts: {
+        Row: {
+          business_unit_id: string
+          completed: boolean
+          completed_at: string | null
+          coupon_code: string | null
+          created_at: string
+          had_coupon_attempt: boolean
+          id: string
+          order_id: string | null
+          organization_id: string
+          session_token: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_unit_id: string
+          completed?: boolean
+          completed_at?: string | null
+          coupon_code?: string | null
+          created_at?: string
+          had_coupon_attempt?: boolean
+          id?: string
+          order_id?: string | null
+          organization_id: string
+          session_token: string
+        }
+        Update: {
+          business_unit_id?: string
+          completed?: boolean
+          completed_at?: string | null
+          coupon_code?: string | null
+          created_at?: string
+          had_coupon_attempt?: boolean
+          id?: string
+          order_id?: string | null
+          organization_id?: string
+          session_token?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "checkout_attempts_business_unit_id_fkey"
+            columns: ["business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "checkout_attempts_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "online_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "checkout_attempts_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       coupons: {
         Row: {
           active: boolean
@@ -730,6 +803,7 @@ export type Database = {
           usage_count: number
           usage_limit: number | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           business_unit_id: string
@@ -806,6 +880,7 @@ export type Database = {
           updated_at: string
           zip_code: string | null
         }
+        ComputedFields: never
         Insert: {
           city?: string | null
           complement?: string | null
@@ -861,6 +936,7 @@ export type Database = {
         Row: {
           active: boolean
           birth_date: string | null
+          business_unit_id: string
           created_at: string
           created_by: string | null
           deleted_at: string | null
@@ -880,9 +956,11 @@ export type Database = {
           updated_by: string | null
           whatsapp: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           birth_date?: string | null
+          business_unit_id: string
           created_at?: string
           created_by?: string | null
           deleted_at?: string | null
@@ -905,6 +983,7 @@ export type Database = {
         Update: {
           active?: boolean
           birth_date?: string | null
+          business_unit_id?: string
           created_at?: string
           created_by?: string | null
           deleted_at?: string | null
@@ -926,6 +1005,13 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "customers_business_unit_id_fkey"
+            columns: ["business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "customers_created_by_fkey"
             columns: ["created_by"]
             isOneToOne: false
@@ -938,6 +1024,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customers_org_unit_fk"
+            columns: ["organization_id", "business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["organization_id", "id"]
           },
           {
             foreignKeyName: "customers_organization_id_fkey"
@@ -960,9 +1053,12 @@ export type Database = {
           accent_color: string
           banner_path: string | null
           business_unit_id: string
+          contact_email: string | null
+          contact_phone: string | null
           delivery_enabled: boolean
           description: string | null
           id: string
+          instagram_handle: string | null
           is_open: boolean
           local_enabled: boolean
           logo_path: string | null
@@ -970,17 +1066,24 @@ export type Database = {
           opening_hours: string | null
           organization_id: string
           pickup_enabled: boolean
+          store_description: string | null
           store_name: string
+          timezone: string
           updated_at: string
           whatsapp: string | null
+          whatsapp_contact: string | null
         }
+        ComputedFields: never
         Insert: {
           accent_color?: string
           banner_path?: string | null
           business_unit_id: string
+          contact_email?: string | null
+          contact_phone?: string | null
           delivery_enabled?: boolean
           description?: string | null
           id?: string
+          instagram_handle?: string | null
           is_open?: boolean
           local_enabled?: boolean
           logo_path?: string | null
@@ -988,17 +1091,23 @@ export type Database = {
           opening_hours?: string | null
           organization_id: string
           pickup_enabled?: boolean
+          store_description?: string | null
           store_name: string
+          timezone?: string
           updated_at?: string
           whatsapp?: string | null
+          whatsapp_contact?: string | null
         }
         Update: {
           accent_color?: string
           banner_path?: string | null
           business_unit_id?: string
+          contact_email?: string | null
+          contact_phone?: string | null
           delivery_enabled?: boolean
           description?: string | null
           id?: string
+          instagram_handle?: string | null
           is_open?: boolean
           local_enabled?: boolean
           logo_path?: string | null
@@ -1006,9 +1115,12 @@ export type Database = {
           opening_hours?: string | null
           organization_id?: string
           pickup_enabled?: boolean
+          store_description?: string | null
           store_name?: string
+          timezone?: string
           updated_at?: string
           whatsapp?: string | null
+          whatsapp_contact?: string | null
         }
         Relationships: [
           {
@@ -1047,6 +1159,7 @@ export type Database = {
           organization_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           business_unit_id: string
@@ -1108,6 +1221,7 @@ export type Database = {
           position: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -1161,6 +1275,7 @@ export type Database = {
           price_delta: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -1212,6 +1327,7 @@ export type Database = {
           removed_at: string | null
           storage_path: string
         }
+        ComputedFields: never
         Insert: {
           alt_text?: string | null
           created_at?: string
@@ -1251,6 +1367,62 @@ export type Database = {
           },
         ]
       }
+      ecommerce_product_suggestions: {
+        Row: {
+          active: boolean
+          created_at: string
+          ecommerce_product_id: string
+          id: string
+          organization_id: string
+          position: number
+          suggested_ecommerce_product_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          ecommerce_product_id: string
+          id?: string
+          organization_id: string
+          position?: number
+          suggested_ecommerce_product_id: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          ecommerce_product_id?: string
+          id?: string
+          organization_id?: string
+          position?: number
+          suggested_ecommerce_product_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ecommerce_product_suggestions_ecommerce_product_id_fkey"
+            columns: ["ecommerce_product_id"]
+            isOneToOne: false
+            referencedRelation: "ecommerce_products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ecommerce_product_suggestions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ecommerce_product_suggestions_suggested_ecommerce_product__fkey"
+            columns: ["suggested_ecommerce_product_id"]
+            isOneToOne: false
+            referencedRelation: "ecommerce_products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ecommerce_products: {
         Row: {
           available_for_delivery: boolean
@@ -1278,6 +1450,7 @@ export type Database = {
           sort_order: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           available_for_delivery?: boolean
           available_for_pickup?: boolean
@@ -1380,6 +1553,7 @@ export type Database = {
           organization_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           brand_id?: string | null
@@ -1436,6 +1610,7 @@ export type Database = {
           organization_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -1469,7 +1644,7 @@ export type Database = {
           created_at: string
           created_by: string
           entity: string
-          errors: Json
+          errors: NonNullable<Json>
           finished_at: string | null
           id: string
           invalid_rows: number
@@ -1479,11 +1654,12 @@ export type Database = {
           total_rows: number
           valid_rows: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by: string
           entity: string
-          errors?: Json
+          errors?: NonNullable<Json>
           finished_at?: string | null
           id?: string
           invalid_rows?: number
@@ -1497,7 +1673,7 @@ export type Database = {
           created_at?: string
           created_by?: string
           entity?: string
-          errors?: Json
+          errors?: NonNullable<Json>
           finished_at?: string | null
           id?: string
           invalid_rows?: number
@@ -1533,6 +1709,7 @@ export type Database = {
           quantity: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           id?: string
@@ -1572,11 +1749,11 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "inventory_product_id_fkey"
-            columns: ["product_id"]
+            foreignKeyName: "inventory_product_org_unit_fk"
+            columns: ["product_id", "organization_id", "business_unit_id"]
             isOneToOne: false
             referencedRelation: "products"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "organization_id", "business_unit_id"]
           },
         ]
       }
@@ -1596,6 +1773,7 @@ export type Database = {
           reference_type: string | null
           type: Database["public"]["Enums"]["inventory_movement_type"]
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           created_at?: string
@@ -1676,6 +1854,7 @@ export type Database = {
           quantity: number
           status: Database["public"]["Enums"]["inventory_reservation_status"]
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           created_at?: string
@@ -1745,6 +1924,7 @@ export type Database = {
           points: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           customer_id: string
           id?: string
@@ -1789,6 +1969,7 @@ export type Database = {
           organization_id: string
           price_delta: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           group_name: string
@@ -1845,6 +2026,7 @@ export type Database = {
           total: number
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           id?: string
           order_id: string
@@ -1902,6 +2084,7 @@ export type Database = {
           organization_id: string
           to_status: Database["public"]["Enums"]["online_order_status"]
         }
+        ComputedFields: never
         Insert: {
           changed_by?: string | null
           created_at?: string
@@ -1979,6 +2162,7 @@ export type Database = {
           total: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           cancellation_reason?: string | null
@@ -2096,6 +2280,7 @@ export type Database = {
           timezone: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           catalog_slug: string
@@ -2140,6 +2325,7 @@ export type Database = {
           sale_id: string
           status: Database["public"]["Enums"]["payment_status"]
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -2186,6 +2372,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           description?: string | null
@@ -2212,6 +2399,7 @@ export type Database = {
           parent_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -2261,6 +2449,7 @@ export type Database = {
           product_id: string
           storage_path: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -2301,6 +2490,7 @@ export type Database = {
           active: boolean
           barcode: string | null
           brand_id: string | null
+          business_unit_id: string
           category_id: string | null
           cost_price: number
           created_at: string
@@ -2322,10 +2512,12 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           barcode?: string | null
           brand_id?: string | null
+          business_unit_id: string
           category_id?: string | null
           cost_price?: number
           created_at?: string
@@ -2351,6 +2543,7 @@ export type Database = {
           active?: boolean
           barcode?: string | null
           brand_id?: string | null
+          business_unit_id?: string
           category_id?: string | null
           cost_price?: number
           created_at?: string
@@ -2381,6 +2574,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "products_business_unit_id_fkey"
+            columns: ["business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "products_category_id_fkey"
             columns: ["category_id"]
             isOneToOne: false
@@ -2400,6 +2600,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "products_org_unit_fk"
+            columns: ["organization_id", "business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["organization_id", "id"]
           },
           {
             foreignKeyName: "products_organization_id_fkey"
@@ -2424,26 +2631,65 @@ export type Database = {
           },
         ]
       }
+      profile_business_units: {
+        Row: {
+          business_unit_id: string
+          created_at: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_unit_id: string
+          created_at?: string
+          profile_id: string
+        }
+        Update: {
+          business_unit_id?: string
+          created_at?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_business_units_business_unit_id_fkey"
+            columns: ["business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_business_units_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           active: boolean
           auth_user_id: string
           avatar_url: string | null
           created_at: string
+          deleted_at: string | null
           email: string
           id: string
+          must_change_password: boolean
           name: string
           organization_id: string
           phone: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           auth_user_id: string
           avatar_url?: string | null
           created_at?: string
+          deleted_at?: string | null
           email: string
           id?: string
+          must_change_password?: boolean
           name: string
           organization_id: string
           phone?: string | null
@@ -2454,8 +2700,10 @@ export type Database = {
           auth_user_id?: string
           avatar_url?: string | null
           created_at?: string
+          deleted_at?: string | null
           email?: string
           id?: string
+          must_change_password?: boolean
           name?: string
           organization_id?: string
           phone?: string | null
@@ -2484,6 +2732,7 @@ export type Database = {
           total: number
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description: string
@@ -2550,6 +2799,7 @@ export type Database = {
           updated_at: string
           valid_until: string | null
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           created_at?: string
@@ -2629,6 +2879,7 @@ export type Database = {
           updated_at: string
           window_started_at: string
         }
+        ComputedFields: never
         Insert: {
           key: string
           request_count?: number
@@ -2648,6 +2899,7 @@ export type Database = {
           permission_id: string
           role_id: string
         }
+        ComputedFields: never
         Insert: {
           permission_id: string
           role_id: string
@@ -2681,6 +2933,7 @@ export type Database = {
           name: string
           organization_id: string
         }
+        ComputedFields: never
         Insert: {
           description?: string | null
           id?: string
@@ -2720,6 +2973,7 @@ export type Database = {
           total: number
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           cost_price_snapshot: number
           created_at?: string
@@ -2792,6 +3046,7 @@ export type Database = {
           total: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           cancellation_reason?: string | null
@@ -2896,6 +3151,7 @@ export type Database = {
           updated_at: string
           warranty_days: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -2941,6 +3197,7 @@ export type Database = {
           updated_at: string
           updated_by: string
         }
+        ComputedFields: never
         Insert: {
           access_instructions: string
           business_unit_id: string
@@ -2983,6 +3240,13 @@ export type Database = {
             foreignKeyName: "service_order_access_secrets_service_order_id_fkey"
             columns: ["service_order_id"]
             isOneToOne: true
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_order_access_secrets_service_order_id_fkey"
+            columns: ["service_order_id"]
+            isOneToOne: true
             referencedRelation: "service_orders"
             referencedColumns: ["id"]
           },
@@ -3008,6 +3272,7 @@ export type Database = {
           service_order_id: string
           template_item_id: string | null
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           checked?: boolean
@@ -3065,6 +3330,13 @@ export type Database = {
             foreignKeyName: "service_order_checklist_service_order_id_fkey"
             columns: ["service_order_id"]
             isOneToOne: false
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_order_checklist_service_order_id_fkey"
+            columns: ["service_order_id"]
+            isOneToOne: false
             referencedRelation: "service_orders"
             referencedColumns: ["id"]
           },
@@ -3088,6 +3360,7 @@ export type Database = {
           service_order_id: string
           type: Database["public"]["Enums"]["service_order_document_type"]
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           generated_at?: string
@@ -3141,6 +3414,13 @@ export type Database = {
             foreignKeyName: "service_order_documents_service_order_id_fkey"
             columns: ["service_order_id"]
             isOneToOne: false
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_order_documents_service_order_id_fkey"
+            columns: ["service_order_id"]
+            isOneToOne: false
             referencedRelation: "service_orders"
             referencedColumns: ["id"]
           },
@@ -3157,6 +3437,7 @@ export type Database = {
           organization_id: string
           service_order_id: string
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           created_at?: string
@@ -3210,6 +3491,13 @@ export type Database = {
             foreignKeyName: "service_order_notes_service_order_id_fkey"
             columns: ["service_order_id"]
             isOneToOne: false
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_order_notes_service_order_id_fkey"
+            columns: ["service_order_id"]
+            isOneToOne: false
             referencedRelation: "service_orders"
             referencedColumns: ["id"]
           },
@@ -3235,6 +3523,7 @@ export type Database = {
           total: number
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           cost_price_snapshot: number
@@ -3313,6 +3602,13 @@ export type Database = {
             foreignKeyName: "service_order_parts_service_order_id_fkey"
             columns: ["service_order_id"]
             isOneToOne: false
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_order_parts_service_order_id_fkey"
+            columns: ["service_order_id"]
+            isOneToOne: false
             referencedRelation: "service_orders"
             referencedColumns: ["id"]
           },
@@ -3332,6 +3628,7 @@ export type Database = {
           service_order_id: string
           status: Database["public"]["Enums"]["payment_status"]
         }
+        ComputedFields: never
         Insert: {
           amount: number
           business_unit_id: string
@@ -3398,6 +3695,13 @@ export type Database = {
             foreignKeyName: "service_order_payments_service_order_id_fkey"
             columns: ["service_order_id"]
             isOneToOne: false
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_order_payments_service_order_id_fkey"
+            columns: ["service_order_id"]
+            isOneToOne: false
             referencedRelation: "service_orders"
             referencedColumns: ["id"]
           },
@@ -3414,6 +3718,7 @@ export type Database = {
           service_order_id: string
           storage_path: string
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           caption?: string | null
@@ -3467,6 +3772,13 @@ export type Database = {
             foreignKeyName: "service_order_photos_service_order_id_fkey"
             columns: ["service_order_id"]
             isOneToOne: false
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_order_photos_service_order_id_fkey"
+            columns: ["service_order_id"]
+            isOneToOne: false
             referencedRelation: "service_orders"
             referencedColumns: ["id"]
           },
@@ -3490,6 +3802,7 @@ export type Database = {
           unit_price: number
           warranty_days: number
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           created_at?: string
@@ -3564,6 +3877,13 @@ export type Database = {
             foreignKeyName: "service_order_services_service_order_id_fkey"
             columns: ["service_order_id"]
             isOneToOne: false
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_order_services_service_order_id_fkey"
+            columns: ["service_order_id"]
+            isOneToOne: false
             referencedRelation: "service_orders"
             referencedColumns: ["id"]
           },
@@ -3581,6 +3901,7 @@ export type Database = {
           service_order_id: string
           to_status_id: string
         }
+        ComputedFields: never
         Insert: {
           business_unit_id: string
           changed_at?: string
@@ -3643,6 +3964,13 @@ export type Database = {
             foreignKeyName: "service_order_status_history_service_order_id_fkey"
             columns: ["service_order_id"]
             isOneToOne: false
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_order_status_history_service_order_id_fkey"
+            columns: ["service_order_id"]
+            isOneToOne: false
             referencedRelation: "service_orders"
             referencedColumns: ["id"]
           },
@@ -3669,6 +3997,7 @@ export type Database = {
           position: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           business_unit_id: string
@@ -3747,6 +4076,8 @@ export type Database = {
           number: string
           organization_id: string
           parts_total: number
+          pickup_scheduled_at: string | null
+          public_token: string
           reported_defect: string
           serial_number: string | null
           service_total: number
@@ -3759,6 +4090,7 @@ export type Database = {
           warranty_reference_id: string | null
           warranty_until: string | null
         }
+        ComputedFields: never
         Insert: {
           accessories?: string | null
           advance_amount?: number
@@ -3786,6 +4118,8 @@ export type Database = {
           number: string
           organization_id: string
           parts_total?: number
+          pickup_scheduled_at?: string | null
+          public_token?: string
           reported_defect: string
           serial_number?: string | null
           service_total?: number
@@ -3825,6 +4159,8 @@ export type Database = {
           number?: string
           organization_id?: string
           parts_total?: number
+          pickup_scheduled_at?: string | null
+          public_token?: string
           reported_defect?: string
           serial_number?: string | null
           service_total?: number
@@ -3919,7 +4255,123 @@ export type Database = {
             foreignKeyName: "service_orders_warranty_reference_id_fkey"
             columns: ["warranty_reference_id"]
             isOneToOne: false
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_orders_warranty_reference_id_fkey"
+            columns: ["warranty_reference_id"]
+            isOneToOne: false
             referencedRelation: "service_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_closures: {
+        Row: {
+          active: boolean
+          business_unit_id: string
+          closure_date: string
+          created_at: string
+          id: string
+          organization_id: string
+          reason: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          business_unit_id: string
+          closure_date: string
+          created_at?: string
+          id?: string
+          organization_id: string
+          reason?: string | null
+        }
+        Update: {
+          active?: boolean
+          business_unit_id?: string
+          closure_date?: string
+          created_at?: string
+          id?: string
+          organization_id?: string
+          reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_closures_business_unit_id_fkey"
+            columns: ["business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "store_closures_organization_id_business_unit_id_fkey"
+            columns: ["organization_id", "business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "store_closures_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_opening_hours: {
+        Row: {
+          business_unit_id: string
+          closed_all_day: boolean
+          closing_time: string | null
+          day_of_week: number
+          id: string
+          opening_time: string | null
+          organization_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_unit_id: string
+          closed_all_day?: boolean
+          closing_time?: string | null
+          day_of_week: number
+          id?: string
+          opening_time?: string | null
+          organization_id: string
+          updated_at?: string
+        }
+        Update: {
+          business_unit_id?: string
+          closed_all_day?: boolean
+          closing_time?: string | null
+          day_of_week?: number
+          id?: string
+          opening_time?: string | null
+          organization_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_opening_hours_business_unit_id_fkey"
+            columns: ["business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "store_opening_hours_organization_id_business_unit_id_fkey"
+            columns: ["organization_id", "business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "store_opening_hours_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -3933,7 +4385,6 @@ export type Database = {
           deleted_by: string | null
           document: string | null
           email: string | null
-          external_ref: string | null
           id: string
           legal_name: string | null
           name: string
@@ -3944,6 +4395,7 @@ export type Database = {
           updated_by: string | null
           whatsapp: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -3952,7 +4404,6 @@ export type Database = {
           deleted_by?: string | null
           document?: string | null
           email?: string | null
-          external_ref?: string | null
           id?: string
           legal_name?: string | null
           name: string
@@ -3971,7 +4422,6 @@ export type Database = {
           deleted_by?: string | null
           document?: string | null
           email?: string | null
-          external_ref?: string | null
           id?: string
           legal_name?: string | null
           name?: string
@@ -4013,11 +4463,46 @@ export type Database = {
           },
         ]
       }
+      user_permission_overrides: {
+        Row: {
+          granted: boolean
+          permission_id: string
+          profile_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          granted: boolean
+          permission_id: string
+          profile_id: string
+        }
+        Update: {
+          granted?: boolean
+          permission_id?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_permission_overrides_permission_id_fkey"
+            columns: ["permission_id"]
+            isOneToOne: false
+            referencedRelation: "permissions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "user_permission_overrides_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           role_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           role_id: string
           user_id: string
@@ -4045,7 +4530,99 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      service_order_lifecycle: {
+        Row: {
+          advance_amount: number | null
+          approval_requested_at: string | null
+          approved_at: string | null
+          assigned_technician_id: string | null
+          brand_name: string | null
+          business_unit_id: string | null
+          cancellation_reason: string | null
+          cancelled_at: string | null
+          created_at: string | null
+          customer_id: string | null
+          delivered_at: string | null
+          equipment_name: string | null
+          estimated_delivery_at: string | null
+          id: string | null
+          is_final: boolean | null
+          is_warranty: boolean | null
+          model_name: string | null
+          number: string | null
+          organization_id: string | null
+          pickup_scheduled_at: string | null
+          public_token: string | null
+          ready_at: string | null
+          reported_defect: string | null
+          status_code: string | null
+          status_color: string | null
+          status_entered_at: string | null
+          status_id: string | null
+          status_name: string | null
+          total: number | null
+          warranty_reference_id: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "service_orders_assigned_technician_id_fkey"
+            columns: ["assigned_technician_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_orders_business_unit_id_fkey"
+            columns: ["business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_orders_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_orders_organization_id_business_unit_id_fkey"
+            columns: ["organization_id", "business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "service_orders_organization_id_business_unit_id_status_id_fkey"
+            columns: ["organization_id", "business_unit_id", "status_id"]
+            isOneToOne: false
+            referencedRelation: "service_order_statuses"
+            referencedColumns: ["organization_id", "business_unit_id", "id"]
+          },
+          {
+            foreignKeyName: "service_orders_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_orders_warranty_reference_id_fkey"
+            columns: ["warranty_reference_id"]
+            isOneToOne: false
+            referencedRelation: "service_order_lifecycle"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_orders_warranty_reference_id_fkey"
+            columns: ["warranty_reference_id"]
+            isOneToOne: false
+            referencedRelation: "service_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       add_service_order_checklist_item: {
@@ -4103,6 +4680,46 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      admin_archive_profile: {
+        Args: { p_archived: boolean; p_profile_id: string }
+        Returns: undefined
+      }
+      admin_create_profile: {
+        Args: {
+          p_auth_user_id: string
+          p_email: string
+          p_must_change?: boolean
+          p_name: string
+          p_overrides?: Json
+          p_phone: string
+          p_role_code: string
+          p_unit_ids: string[]
+        }
+        Returns: string
+      }
+      admin_mark_password_reset: {
+        Args: { p_must_change?: boolean; p_profile_id: string }
+        Returns: undefined
+      }
+      admin_set_profile_status: {
+        Args: { p_active: boolean; p_profile_id: string }
+        Returns: undefined
+      }
+      admin_update_profile: {
+        Args: {
+          p_name: string
+          p_overrides?: Json
+          p_phone: string
+          p_profile_id: string
+          p_role_code: string
+          p_unit_ids: string[]
+        }
+        Returns: undefined
+      }
+      admin_update_profile_email: {
+        Args: { p_email: string; p_profile_id: string }
+        Returns: undefined
+      }
       bill_service_order: {
         Args: {
           p_cash_session_id?: string
@@ -4134,6 +4751,10 @@ export type Database = {
           p_reason: string
           p_sale_id: string
         }
+        Returns: undefined
+      }
+      clear_must_change_password: {
+        Args: Record<PropertyKey, never>
         Returns: undefined
       }
       close_cash_session: {
@@ -4169,11 +4790,11 @@ export type Database = {
         Args: {
           p_business_unit_id: string
           p_cash_session_id?: string
-          p_customer_id?: string | null
+          p_customer_id?: string
           p_discount?: number
-          p_items: Json
+          p_items?: Json
           p_notes?: string
-          p_payments: Json
+          p_payments?: Json
         }
         Returns: string
       }
@@ -4203,22 +4824,42 @@ export type Database = {
         }
         Returns: string
       }
-      create_public_order: {
-        Args: {
-          p_address: Json
-          p_cash_change_for: number
-          p_coupon_code: string
-          p_customer_name: string
-          p_customer_phone: string
-          p_delivery_zone_id: string
-          p_fulfillment: Database["public"]["Enums"]["fulfillment_type"]
-          p_items: Json
-          p_notes?: string
-          p_payment_method: Database["public"]["Enums"]["payment_method"]
-          p_slug: string
-        }
-        Returns: Json
-      }
+      create_ecommerce_product: { Args: { p_input: Json }; Returns: Json }
+      create_public_order:
+        | {
+            Args: {
+              p_address: Json
+              p_cash_change_for: number
+              p_coupon_code: string
+              p_customer_name: string
+              p_customer_phone: string
+              p_delivery_zone_id: string
+              p_fulfillment: Database["public"]["Enums"]["fulfillment_type"]
+              p_items: Json
+              p_notes?: string
+              p_payment_method: Database["public"]["Enums"]["payment_method"]
+              p_slug: string
+            }
+            Returns: Json
+          }
+        | {
+            Args: {
+              p_address: Json
+              p_cash_change_for: number
+              p_checkout_token?: string
+              p_coupon_code: string
+              p_customer_name: string
+              p_customer_phone: string
+              p_delivery_zone_id: string
+              p_expected_total?: number
+              p_fulfillment: Database["public"]["Enums"]["fulfillment_type"]
+              p_items: Json
+              p_notes?: string
+              p_payment_method: Database["public"]["Enums"]["payment_method"]
+              p_slug: string
+            }
+            Returns: Json
+          }
       create_quote: {
         Args: {
           p_business_unit_id: string
@@ -4254,16 +4895,28 @@ export type Database = {
         }
         Returns: string
       }
-      current_organization_id: { Args: never; Returns: string }
-      current_profile_id: { Args: never; Returns: string }
+      current_organization_id: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      current_profile_id: { Args: Record<PropertyKey, never>; Returns: string }
+      get_checkout_conversion_metrics: {
+        Args: { p_business_unit_id: string; p_from?: string; p_to?: string }
+        Returns: Json
+      }
       get_public_catalog: { Args: { p_slug: string }; Returns: Json }
       get_public_order: { Args: { p_code: string }; Returns: Json }
+      get_public_service_order: { Args: { p_token: string }; Returns: Json }
+      get_public_store_status: { Args: { p_slug: string }; Returns: Json }
+      get_public_store_suggestions: { Args: { p_slug: string }; Returns: Json }
       has_permission: { Args: { requested: string }; Returns: boolean }
-      health_check: { Args: never; Returns: boolean }
+      health_check: { Args: Record<PropertyKey, never>; Returns: boolean }
       import_customers_batch: {
         Args: { p_business_unit_id?: string; p_rows: Json }
         Returns: Json
       }
+      is_org_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      my_permissions: { Args: Record<PropertyKey, never>; Returns: string[] }
       open_cash_session: {
         Args: {
           p_business_unit_id: string
@@ -4272,8 +4925,22 @@ export type Database = {
         }
         Returns: string
       }
-      populate_demo_data: { Args: never; Returns: Json }
-      rate_limit_cleanup: { Args: never; Returns: number }
+      populate_demo_data: { Args: Record<PropertyKey, never>; Returns: Json }
+      populate_sneaker_demo_store: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      quote_public_order: {
+        Args: {
+          p_coupon_code?: string
+          p_delivery_zone_id?: string
+          p_fulfillment: string
+          p_items?: Json
+          p_slug: string
+        }
+        Returns: Json
+      }
+      rate_limit_cleanup: { Args: Record<PropertyKey, never>; Returns: number }
       recalculate_service_order_totals: {
         Args: { p_service_order_id: string }
         Returns: undefined
@@ -4295,6 +4962,15 @@ export type Database = {
           p_type: Database["public"]["Enums"]["cash_movement_type"]
         }
         Returns: string
+      }
+      record_checkout_attempt: {
+        Args: {
+          p_coupon_code?: string
+          p_had_coupon_attempt?: boolean
+          p_session_token: string
+          p_slug: string
+        }
+        Returns: Json
       }
       record_customer_import_job: {
         Args: {
@@ -4340,11 +5016,26 @@ export type Database = {
         Returns: undefined
       }
       reorder_service_order_statuses: {
-        Args: {
-          p_business_unit_id: string
-          p_status_ids: string[]
+        Args: { p_business_unit_id: string; p_status_ids: string[] }
+        Returns: {
+          active: boolean
+          business_unit_id: string
+          code: string
+          color: string
+          created_at: string
+          id: string
+          is_final: boolean
+          name: string
+          organization_id: string
+          position: number
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "service_order_statuses"
+          isOneToOne: false
+          isSetofReturn: true
         }
-        Returns: Database["public"]["Tables"]["service_order_statuses"]["Row"][]
       }
       reverse_service_order_billing: {
         Args: {
@@ -4361,10 +5052,73 @@ export type Database = {
           p_name?: string
           p_status_id?: string
         }
-        Returns: Database["public"]["Tables"]["service_order_statuses"]["Row"]
+        Returns: {
+          active: boolean
+          business_unit_id: string
+          code: string
+          color: string
+          created_at: string
+          id: string
+          is_final: boolean
+          name: string
+          organization_id: string
+          position: number
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "service_order_statuses"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      schedule_service_order_pickup: {
+        Args: {
+          p_note?: string
+          p_pickup_at?: string
+          p_service_order_id: string
+        }
+        Returns: undefined
       }
       seed_service_order_statuses: {
         Args: { p_business_unit_id: string; p_organization_id: string }
+        Returns: undefined
+      }
+      service_order_profit: {
+        Args: { p_business_unit_id: string; p_from: string; p_to: string }
+        Returns: {
+          assigned_technician_id: string
+          customer_name: string
+          delivered_at: string
+          equipment_name: string
+          equipment_type_name: string
+          number: string
+          parts_cost: number
+          revenue: number
+          service_order_id: string
+          services_descriptions: string[]
+          technician_name: string
+        }[]
+      }
+      service_order_stage_durations: {
+        Args: { p_business_unit_id: string; p_from: string; p_to: string }
+        Returns: {
+          assigned_technician_id: string
+          entered_at: string
+          left_at: string
+          seconds: number
+          service_order_id: string
+          status_code: string
+          status_id: string
+        }[]
+      }
+      set_online_order_status: {
+        Args: {
+          p_cash_session_id?: string
+          p_notes?: string
+          p_order_id: string
+          p_status: Database["public"]["Enums"]["online_order_status"]
+        }
         Returns: undefined
       }
       set_quote_status: {
@@ -4387,11 +5141,26 @@ export type Database = {
         Returns: undefined
       }
       set_service_order_status_active: {
-        Args: {
-          p_active: boolean
-          p_status_id: string
+        Args: { p_active: boolean; p_status_id: string }
+        Returns: {
+          active: boolean
+          business_unit_id: string
+          code: string
+          color: string
+          created_at: string
+          id: string
+          is_final: boolean
+          name: string
+          organization_id: string
+          position: number
+          updated_at: string
         }
-        Returns: Database["public"]["Tables"]["service_order_statuses"]["Row"]
+        SetofOptions: {
+          from: "*"
+          to: "service_order_statuses"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       settle_account_payable: {
         Args: {
@@ -4400,6 +5169,10 @@ export type Database = {
           p_payment_method: Database["public"]["Enums"]["payment_method"]
         }
         Returns: undefined
+      }
+      store_operating_status: {
+        Args: { p_business_unit_id: string }
+        Returns: Json
       }
       transfer_inventory: {
         Args: {
@@ -4419,6 +5192,10 @@ export type Database = {
           p_status: Database["public"]["Enums"]["online_order_status"]
         }
         Returns: undefined
+      }
+      user_has_business_unit_access: {
+        Args: { p_business_unit_id: string }
+        Returns: boolean
       }
     }
     Enums: {

@@ -63,7 +63,9 @@ describe("route-access e perfis padrão", () => {
       const assistanceFiltered = filterMenuGroups(ASSISTANCE_MENU, granted);
       const deliveryFiltered = filterMenuGroups(DELIVERY_MENU, granted);
 
-      expect(assistanceFiltered.find((g) => g.label === "Gestão")).toBeUndefined();
+      expect(assistanceFiltered.find((g) => g.label === "Gestão")?.items.map((i) => i.href)).toEqual([
+        "/monitoramento",
+      ]);
       expect(deliveryFiltered.flatMap((g) => g.items).some((item) => item.href === "/relatorios")).toBe(false);
       expect(deliveryFiltered.flatMap((g) => g.items).some((item) => item.href === "/auditoria")).toBe(false);
     }
@@ -75,6 +77,7 @@ describe("route-access e perfis padrão", () => {
       "/clientes",
       "/produtos",
       "/estoque",
+      "/monitoramento",
     ]);
 
     const attendantAssistance = filterMenuGroups(ASSISTANCE_MENU, ROLE_DEFAULT_PERMISSIONS.ATENDENTE);
@@ -85,7 +88,11 @@ describe("route-access e perfis padrão", () => {
       "/produtos",
       "/estoque",
       "/vendas",
+      "/monitoramento",
     ]);
+
+    expect(canAccessRoute("/monitoramento", ROLE_DEFAULT_PERMISSIONS.TECNICO)).toBe(true);
+    expect(canAccessRoute("/monitoramento", ROLE_DEFAULT_PERMISSIONS.ATENDENTE)).toBe(true);
   });
 
   it("permite tudo ao perfil ADMIN e preserva todos os grupos de menu", () => {
@@ -137,6 +144,8 @@ describe("computeEffectivePermissions (perfil + overrides)", () => {
     expect(canAccessRoute("/vendas", withReport)).toBe(false);
     expect(filterMenuGroups(ASSISTANCE_MENU, withReport).find((g) => g.label === "Gestão")?.items.map((i) => i.href)).toEqual([
       "/relatorios",
+      "/relatorios/assistencia",
+      "/monitoramento",
     ]);
   });
 

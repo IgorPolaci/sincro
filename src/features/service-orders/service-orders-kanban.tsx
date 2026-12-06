@@ -12,6 +12,7 @@ import {
   type KanbanOrder,
   type KanbanStatus,
 } from "./board-utils";
+import type { BoardQuickFilter } from "./dashboard-config";
 import { KanbanCard } from "./kanban-card";
 
 export type { KanbanOrder, KanbanStatus } from "./board-utils";
@@ -22,6 +23,8 @@ type Props = {
   initialTotalByStatus: Record<string, number>;
   q: string;
   activeStatusFilter?: string;
+  filtro?: BoardQuickFilter;
+  tecnico?: string;
 };
 
 export function ServiceOrdersKanban({
@@ -30,6 +33,8 @@ export function ServiceOrdersKanban({
   initialTotalByStatus,
   q,
   activeStatusFilter,
+  filtro,
+  tecnico,
 }: Props) {
   const [orders, setOrders] = useState<KanbanOrder[]>(initialOrders);
   const [totalByStatus, setTotalByStatus] =
@@ -173,6 +178,8 @@ export function ServiceOrdersKanban({
         statusCode,
         offset: currentCount,
         q,
+        filtro,
+        tecnico,
       });
 
       if (result.error) {
@@ -260,7 +267,7 @@ export function ServiceOrdersKanban({
       )}
 
       {/* Trilho horizontal do quadro Kanban */}
-      <div className="os-scrollbar flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto pb-1.5 md:snap-none">
+      <div className="os-scrollbar flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto overflow-y-hidden pb-1.5 md:snap-none">
         {statuses.map((status) => {
           const columnOrders = ordersByStatus[status.code] ?? [];
           const totalCount = totalByStatus[status.code] ?? columnOrders.length;
@@ -279,7 +286,7 @@ export function ServiceOrdersKanban({
               onDragLeave={(e) => handleDragLeave(e, status.code)}
               onDrop={(e) => handleDrop(e, status.code)}
               aria-label={`Coluna ${status.name}`}
-              className={`border-border bg-surface flex h-full max-h-[calc(100dvh-235px)] w-[85vw] shrink-0 snap-start flex-col rounded-xl border transition-all md:max-h-none md:w-[288px] ${isHighlighted ? "ring-primary ring-2" : ""
+              className={`border-border bg-surface flex h-full min-h-0 w-[85vw] shrink-0 snap-start flex-col overflow-hidden rounded-xl border transition-all md:w-[288px] ${isHighlighted ? "ring-primary ring-2" : ""
                 } ${isDropTarget
                   ? isBlocked
                     ? "ring-2 ring-amber-400/70"
