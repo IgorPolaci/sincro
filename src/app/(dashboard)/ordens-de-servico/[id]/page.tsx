@@ -21,6 +21,7 @@ import { ServiceOrderDocumentForm } from "@/features/service-orders/document-for
 import { ServiceOrderBillingForm, ServiceOrderRefundForm } from "@/features/service-orders/billing-form";
 import { PickupScheduleCard } from "@/features/service-orders/pickup-schedule-card";
 import { PublicTrackingCard } from "@/features/service-orders/public-tracking-card";
+import { ServiceOrderEntryDetailsForm } from "@/features/service-orders/entry-details-form";
 import { isReadyStatus } from "@/features/service-orders/dashboard-config";
 import { getMyPermissionSet, requireAccess } from "@/lib/access";
 
@@ -97,6 +98,7 @@ export default async function ServiceOrderDetailPage({
     { data: checklist },
     { data: photos },
     { data: products },
+    { data: activeProfiles },
   ] = await Promise.all([
     supabase
       .from("service_order_statuses")
@@ -142,6 +144,7 @@ export default async function ServiceOrderDetailPage({
       .eq("active", true)
       .is("deleted_at", null)
       .order("name"),
+    supabase.from("profiles").select("id,name").eq("active", true).order("name"),
   ]);
   const photoRows = (photos ?? []) as Photo[];
   if (photoRows.length) {
@@ -171,6 +174,7 @@ export default async function ServiceOrderDetailPage({
     whatsapp: string | null;
   };
   const technician = order.profiles as unknown as { name: string } | null;
+  const technicianRows = (activeProfiles ?? []).map((p) => ({ id: p.id, name: p.name }));
   const statusName = (statusId: string | null) => statusRows.find((status) => status.id === statusId)?.name ?? "Início";
   const whatsapp = (customer.whatsapp || customer.phone || "").replace(/\D/g, "");
   const remaining = Number(order.total) - Number(order.advance_amount);
@@ -246,22 +250,65 @@ export default async function ServiceOrderDetailPage({
       <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
         <div className="space-y-4">
           <Card id="entrada" className="p-6">
-            <h2 className="font-semibold">Entrada do equipamento</h2>
-            <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">Entrada do equipamento</h2>
+              {canUpdate && (
+                <Link
+                  href={editing ? `/ordens-de-servico/${id}#entrada` : `/ordens-de-servico/${id}?mode=edit#entrada`}
+                  className="border-border bg-surface-elevated text-foreground hover:border-primary/50 hover:text-primary inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {editing ? "Cancelar edição" : "Editar dados"}
+                </Link>
+              )}
+            </div>
+
+            <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               <Info label="Cliente" value={customer.name} />
               <Info label="CPF / CNPJ" value={customer.document} />
               <Info label="Contato" value={customer.whatsapp || customer.phone} />
               <Info label="E-mail" value={customer.email} />
-              <Info label="Defeito relatado" value={order.reported_defect} />
-              <Info label="Avarias visíveis" value={order.visible_damage} />
-              <Info label="Acessórios" value={order.accessories} />
-              <Info label="Série" value={order.serial_number} />
-              <Info label="IMEI" value={order.imei} />
-              <Info label="Cor / voltagem" value={[order.color, order.voltage].filter(Boolean).join(" · ")} />
-              <Info label="Técnico" value={technician?.name} />
-              <Info label="Previsão" value={formatDate(order.estimated_delivery_at)} />
-              <Info label="Garantia" value={order.is_warranty ? "Sim" : "Não"} />
             </div>
+
+            {editing ? (
+              <ServiceOrderEntryDetailsForm
+                serviceOrderId={id}
+                technicians={technicianRows}
+                initialValues={{
+                  equipmentName: order.equipment_name,
+                  brandName: order.brand_name,
+                  modelName: order.model_name,
+                  reportedDefect: order.reported_defect,
+                  visibleDamage: order.visible_damage,
+                  accessories: order.accessories,
+                  serialNumber: order.serial_number,
+                  imei: order.imei,
+                  color: order.color,
+                  voltage: order.voltage,
+                  invoiceNumber: order.invoice_number,
+                  generalNotes: order.general_notes,
+                  assignedTechnicianId: order.assigned_technician_id,
+                  estimatedDeliveryAt: order.estimated_delivery_at,
+                  isWarranty: order.is_warranty,
+                }}
+              />
+            ) : (
+              <div className="border-border mt-5 grid gap-5 border-t pt-5 sm:grid-cols-2 lg:grid-cols-3">
+                <Info label="Equipamento" value={order.equipment_name} />
+                <Info label="Marca / modelo" value={[order.brand_name, order.model_name].filter(Boolean).join(" · ")} />
+                <Info label="Nota fiscal" value={order.invoice_number} />
+                <Info label="Defeito relatado" value={order.reported_defect} />
+                <Info label="Avarias visíveis" value={order.visible_damage} />
+                <Info label="Acessórios" value={order.accessories} />
+                <Info label="Série" value={order.serial_number} />
+                <Info label="IMEI" value={order.imei} />
+                <Info label="Cor / voltagem" value={[order.color, order.voltage].filter(Boolean).join(" · ")} />
+                <Info label="Técnico" value={technician?.name} />
+                <Info label="Previsão" value={formatDate(order.estimated_delivery_at)} />
+                <Info label="Garantia" value={order.is_warranty ? "Sim" : "Não"} />
+                {order.general_notes && <Info label="Observações gerais" value={order.general_notes} />}
+              </div>
+            )}
           </Card>
           {secret?.access_instructions && (
             <Card className="border-amber-200 bg-amber-50/40 p-6">

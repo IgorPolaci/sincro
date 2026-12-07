@@ -108,4 +108,34 @@ export const scheduleServiceOrderPickupSchema = z.object({
   note: optionalText(300),
 });
 
+export const updateServiceOrderDetailsSchema = z.object({
+  serviceOrderId: z.uuid(),
+  equipmentName: z.string().trim().min(2, "Informe o equipamento.").max(120),
+  brandName: optionalText(100),
+  modelName: optionalText(100),
+  serialNumber: optionalText(100),
+  imei: optionalText(30),
+  color: optionalText(50),
+  voltage: optionalText(30),
+  invoiceNumber: optionalText(60),
+  accessories: optionalText(500),
+  reportedDefect: z.string().trim().min(5, "Descreva o defeito relatado.").max(2000),
+  visibleDamage: optionalText(2000),
+  generalNotes: optionalText(3000),
+  assignedTechnicianId: z
+    .union([z.uuid(), z.literal(""), z.null()])
+    .optional()
+    .transform((value) => (value ? value : null)),
+  estimatedDeliveryAt: z
+    .union([
+      z.iso.datetime({ offset: true }),
+      z.iso.datetime({ local: true }),
+      z.literal(""),
+      z.null(),
+    ])
+    .optional()
+    .transform((value) => (value ? value : null)),
+  isWarranty: z.boolean(),
+});
+
 export type ServiceOrderInput=z.input<typeof serviceOrderSchema>;

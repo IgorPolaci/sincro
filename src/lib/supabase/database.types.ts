@@ -5193,6 +5193,27 @@ export type Database = {
         }
         Returns: undefined
       }
+      update_service_order_details: {
+        Args: {
+          p_accessories?: string
+          p_assigned_technician_id?: string
+          p_brand_name?: string
+          p_color?: string
+          p_equipment_name: string
+          p_estimated_delivery_at?: string
+          p_general_notes?: string
+          p_imei?: string
+          p_invoice_number?: string
+          p_is_warranty?: boolean
+          p_model_name?: string
+          p_reported_defect: string
+          p_serial_number?: string
+          p_service_order_id: string
+          p_visible_damage?: string
+          p_voltage?: string
+        }
+        Returns: undefined
+      }
       user_has_business_unit_access: {
         Args: { p_business_unit_id: string }
         Returns: boolean

@@ -26,6 +26,7 @@ import {
   serviceOrderServiceSchema,
   serviceOrderStatusSchema,
   toggleServiceOrderStatusActiveSchema,
+  updateServiceOrderDetailsSchema,
 } from "@/lib/validations/service-order";
 
 export type ServiceOrderActionState = { error?: string };
@@ -463,6 +464,16 @@ export async function reorderServiceOrderStatusesAction(input: {
   };
 }
 
+function normalizeDatetimeSP(raw: string | null | undefined): string | undefined | "INVALID" {
+  if (!raw) return undefined;
+  const withOffset = /(?:Z|[+-]\d{2}:\d{2})$/i.test(raw) ? raw : `${raw}-03:00`;
+  const date = new Date(withOffset);
+  if (Number.isNaN(date.getTime())) {
+    return "INVALID";
+  }
+  return date.toISOString();
+}
+
 export async function scheduleServiceOrderPickup(input: {
   serviceOrderId: string;
   pickupAt: string | null;
@@ -482,15 +493,9 @@ export async function scheduleServiceOrderPickup(input: {
     return { error: "Você não possui permissão para agendar retiradas." };
   }
 
-  let normalizedIso: string | undefined;
-  if (parsed.data.pickupAt) {
-    const raw = parsed.data.pickupAt;
-    const withOffset = /(?:Z|[+-]\d{2}:\d{2})$/i.test(raw) ? raw : `${raw}-03:00`;
-    const date = new Date(withOffset);
-    if (Number.isNaN(date.getTime())) {
-      return { error: "Horário de retirada inválido." };
-    }
-    normalizedIso = date.toISOString();
+  const normalizedIso = normalizeDatetimeSP(parsed.data.pickupAt);
+  if (normalizedIso === "INVALID") {
+    return { error: "Horário de retirada inválido." };
   }
 
   const supabase = await createClient();
@@ -511,5 +516,69 @@ export async function scheduleServiceOrderPickup(input: {
   revalidatePath("/monitoramento");
   revalidatePath("/ordens-de-servico");
   revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`);
+  return { success: true };
+}
+
+export async function updateServiceOrderDetails(
+  input: Record<string, unknown>,
+): Promise<{ success?: boolean; error?: string }> {
+  const parsed = updateServiceOrderDetailsSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+
+  const { current } = await getBusinessUnitContext();
+  if (!current || current.type !== "TECHNICAL_ASSISTANCE") {
+    return { error: "Selecione a unidade Assistência Técnica." };
+  }
+
+  if (!(await can({ businessUnitId: current.id }, "service_order.update"))) {
+    return { error: "Você não possui permissão para editar ordens de serviço." };
+  }
+
+  const normalizedEstimatedAt = normalizeDatetimeSP(parsed.data.estimatedDeliveryAt);
+  if (normalizedEstimatedAt === "INVALID") {
+    return { error: "Previsão de entrega inválida." };
+  }
+
+  const d = parsed.data;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("update_service_order_details", {
+    p_service_order_id: d.serviceOrderId,
+    p_equipment_name: d.equipmentName,
+    p_reported_defect: d.reportedDefect,
+    p_brand_name: d.brandName ?? undefined,
+    p_model_name: d.modelName ?? undefined,
+    p_serial_number: d.serialNumber ?? undefined,
+    p_imei: d.imei ?? undefined,
+    p_color: d.color ?? undefined,
+    p_voltage: d.voltage ?? undefined,
+    p_invoice_number: d.invoiceNumber ?? undefined,
+    p_accessories: d.accessories ?? undefined,
+    p_visible_damage: d.visibleDamage ?? undefined,
+    p_general_notes: d.generalNotes ?? undefined,
+    p_assigned_technician_id: d.assignedTechnicianId ?? undefined,
+    p_estimated_delivery_at: normalizedEstimatedAt,
+    p_is_warranty: d.isWarranty,
+  });
+
+  if (error) {
+    if (error.message.includes("Acesso negado")) {
+      return { error: "Você não possui permissão para editar ordens de serviço." };
+    }
+    if (error.message.includes("Técnico inválido")) {
+      return { error: "O técnico selecionado não está ativo nesta organização." };
+    }
+    if (error.message.includes("Ordem de serviço não encontrada")) {
+      return { error: "Ordem de serviço não encontrada." };
+    }
+    return { error: "Não foi possível salvar os dados da ordem de serviço." };
+  }
+
+  revalidatePath("/ordens-de-servico");
+  revalidatePath(`/ordens-de-servico/${d.serviceOrderId}`);
+  revalidatePath("/dashboard");
+  revalidatePath("/monitoramento");
+  revalidatePath("/tv");
   return { success: true };
 }
