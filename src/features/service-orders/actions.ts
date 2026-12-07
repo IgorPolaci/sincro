@@ -2,10 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { can } from "@/lib/permissions";
 import { isBlockedBoardTarget, type KanbanOrder, type KanbanStatus } from "./board-utils";
+import { buildCustomerSearchOrFilter, type CustomerOption } from "./customer-search";
 import type { BoardQuickFilter } from "@/features/service-orders/dashboard-config";
 import { fetchColumnMoreOrders, fetchServiceOrderStatuses } from "./queries";
 import {
@@ -581,4 +583,44 @@ export async function updateServiceOrderDetails(
   revalidatePath("/monitoramento");
   revalidatePath("/tv");
   return { success: true };
+}
+
+const customerSearchQuerySchema = z.string().max(120);
+
+export async function searchServiceOrderCustomers(rawQuery: string): Promise<CustomerOption[]> {
+  const parsed = customerSearchQuerySchema.safeParse(rawQuery);
+  if (!parsed.success) {
+    return [];
+  }
+
+  const { current } = await getBusinessUnitContext();
+  if (current?.type !== "TECHNICAL_ASSISTANCE") {
+    return [];
+  }
+
+  const hasAccess =
+    (await can({ businessUnitId: current.id }, "service_order.create")) ||
+    (await can({ businessUnitId: current.id }, "customer.view"));
+  if (!hasAccess) {
+    return [];
+  }
+
+  const supabase = await createClient();
+  let query = supabase
+    .from("customers")
+    .select("id,name,document,phone,whatsapp")
+    .eq("active", true)
+    .is("deleted_at", null);
+
+  const orFilter = buildCustomerSearchOrFilter(parsed.data);
+  if (orFilter) {
+    query = query.or(orFilter);
+  }
+
+  const { data, error } = await query.order("name").limit(30);
+  if (error || !data) {
+    return [];
+  }
+
+  return data;
 }

@@ -2,17 +2,19 @@
 
 import { useActionState } from "react";
 import { createServiceOrder } from "./actions";
+import { CustomerCombobox } from "./customer-combobox";
+import type { CustomerOption } from "./customer-search";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 type Option={id:string;name:string};
 const initialState:{error?:string}={};
 
-export function ServiceOrderForm({customers,technicians}:{customers:Option[];technicians:Option[]}){
+export function ServiceOrderForm({customers,technicians}:{customers:CustomerOption[];technicians:Option[]}){
   const [state,action,pending]=useActionState(createServiceOrder,initialState);
   return <form action={action} className="space-y-7">
     <section><h2 className="font-semibold">Cliente e equipamento</h2><div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-      <label className="text-sm font-medium">Cliente<select name="customerId" required className="mt-2 h-10 w-full rounded-lg border bg-white px-3"><option value="">Selecione</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
+      <div className="text-sm font-medium"><span>Cliente</span><CustomerCombobox name="customerId" initialCustomers={customers} required/></div>
       <Field name="equipmentName" label="Equipamento" required placeholder="Ex.: Smartphone"/><Field name="brandName" label="Marca"/><Field name="modelName" label="Modelo"/><Field name="serialNumber" label="Número de série"/><Field name="imei" label="IMEI"/><Field name="color" label="Cor"/><Field name="voltage" label="Voltagem"/><Field name="invoiceNumber" label="Nota fiscal"/>
       <label className="text-sm font-medium">Técnico responsável<select name="assignedTechnicianId" className="mt-2 h-10 w-full rounded-lg border bg-white px-3"><option value="">Não definido</option>{technicians.map(technician=><option key={technician.id} value={technician.id}>{technician.name}</option>)}</select></label>
       <label className="text-sm font-medium">Previsão de entrega<Input className="mt-2" name="estimatedDeliveryAt" type="datetime-local"/></label>
