@@ -28,6 +28,7 @@ describe("route-access e perfis padrão", () => {
     expect(ROUTE_PERMISSIONS[HEADER_SETTINGS_HREF]).toBe("settings.manage");
     expect(getRequiredPermissionForRoute(HEADER_SETTINGS_HREF)).toBe("settings.manage");
     expect(getRequiredPermissionForRoute("/configuracoes/usuarios")).toBe("user.manage");
+    expect(getRequiredPermissionForRoute("/configuracoes/servicos")).toBe("service_catalog.manage");
     expect(getRequiredPermissionForRoute("/dashboard")).toBeNull();
   });
 
@@ -49,6 +50,7 @@ describe("route-access e perfis padrão", () => {
       "/auditoria",
       "/configuracoes",
       "/configuracoes/importacao",
+      "/configuracoes/servicos",
       "/configuracoes/usuarios",
       "/usuarios",
       "/caixa",

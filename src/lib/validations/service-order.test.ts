@@ -6,6 +6,8 @@ import {
   serviceOrderSchema,
   serviceOrderServiceSchema,
   serviceOrderStatusSchema,
+  serviceCatalogItemSchema,
+  parseInitialServiceOrderItems,
   updateServiceOrderDetailsSchema,
 } from "./service-order";
 
@@ -98,5 +100,76 @@ describe('serviceOrderSchema', () => {
         isWarranty: false,
       }).success,
     ).toBe(false);
+  });
+
+  it('valida catálogo de serviços e normaliza tempo estimado zero para null', () => {
+    const valid = serviceCatalogItemSchema.safeParse({
+      name: 'Troca de conector USB-C',
+      description: 'Substituição com solda e limpeza',
+      price: '149.90',
+      warrantyDays: '90',
+      estimatedMinutes: '0',
+      active: true,
+      position: '10',
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      expect(valid.data.estimatedMinutes).toBeNull();
+      expect(valid.data.price).toBe(149.9);
+    }
+
+    expect(
+      serviceCatalogItemSchema.safeParse({
+        name: 'A',
+        price: 50,
+        warrantyDays: 90,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      serviceCatalogItemSchema.safeParse({
+        name: 'Troca de tela',
+        price: -10,
+        warrantyDays: 90,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('ignora linhas em branco, valida linhas parciais e impõe limite de 30 itens na abertura da O.S.', () => {
+    const emptyOnly = parseInitialServiceOrderItems(
+      JSON.stringify([{ serviceId: '', description: '', quantity: '1', unitPrice: '', discount: '0', warrantyDays: '90' }]),
+      JSON.stringify([{ productId: '', quantity: '1', unitPrice: '', discount: '0' }]),
+    );
+    expect('error' in emptyOnly).toBe(false);
+    if (!('error' in emptyOnly)) {
+      expect(emptyOnly.services).toEqual([]);
+      expect(emptyOnly.parts).toEqual([]);
+    }
+
+    const partial = parseInitialServiceOrderItems(
+      JSON.stringify([{ serviceId: '', description: 'A', quantity: '1', unitPrice: '100', discount: '0', warrantyDays: '90' }]),
+      '[]',
+    );
+    expect('error' in partial).toBe(true);
+
+    const negativePrice = parseInitialServiceOrderItems(
+      JSON.stringify([{ serviceId: '', description: 'Limpeza', quantity: '1', unitPrice: '-5', discount: '0', warrantyDays: '90' }]),
+      '[]',
+    );
+    expect('error' in negativePrice).toBe(true);
+
+    const tooMany = parseInitialServiceOrderItems(
+      JSON.stringify(
+        Array.from({ length: 31 }, (_, i) => ({
+          description: `Serviço ${i + 1}`,
+          quantity: 1,
+          unitPrice: 50,
+          discount: 0,
+          warrantyDays: 90,
+        })),
+      ),
+      '[]',
+    );
+    expect('error' in tooMany).toBe(true);
   });
 });

@@ -17,6 +17,7 @@ import {
   PhotoUploadForm,
   RemoveOrderItemForm,
 } from "@/features/service-orders/operations-forms";
+import type { ServiceCatalogOption } from "@/features/service-orders/catalog-actions";
 import { ServiceOrderDocumentForm } from "@/features/service-orders/document-form";
 import { ServiceOrderBillingForm, ServiceOrderRefundForm } from "@/features/service-orders/billing-form";
 import { PickupScheduleCard } from "@/features/service-orders/pickup-schedule-card";
@@ -99,6 +100,7 @@ export default async function ServiceOrderDetailPage({
     { data: photos },
     { data: products },
     { data: activeProfiles },
+    { data: catalogItems },
   ] = await Promise.all([
     supabase
       .from("service_order_statuses")
@@ -145,6 +147,13 @@ export default async function ServiceOrderDetailPage({
       .is("deleted_at", null)
       .order("name"),
     supabase.from("profiles").select("id,name").eq("active", true).order("name"),
+    supabase
+      .from("service_catalog")
+      .select("id,name,description,price,warranty_days,position")
+      .eq("active", true)
+      .is("deleted_at", null)
+      .order("position", { ascending: true })
+      .order("name", { ascending: true }),
   ]);
   const photoRows = (photos ?? []) as Photo[];
   if (photoRows.length) {
@@ -164,6 +173,14 @@ export default async function ServiceOrderDetailPage({
   const productRows = ((products ?? []) as unknown as ProductRow[]).map((product) => ({
     ...product,
     stock: product.inventory[0]?.quantity ?? 0,
+  }));
+  const serviceCatalogRows: ServiceCatalogOption[] = (catalogItems ?? []).map((item) => ({
+    id: item.id,
+    name: item.name,
+    description: item.description,
+    price: Number(item.price ?? 0),
+    warranty_days: Number(item.warranty_days ?? 90),
+    position: Number(item.position ?? 0),
   }));
   const currentStatus = order.service_order_statuses as unknown as Status;
   const customer = order.customers as unknown as {
@@ -319,7 +336,7 @@ export default async function ServiceOrderDetailPage({
             </Card>
           )}
           <div id="servicos">
-            <ItemsCard title="Serviços" form={itemChangesAllowed ? <AddServiceForm serviceOrderId={id} /> : undefined}>
+            <ItemsCard title="Serviços" form={itemChangesAllowed ? <AddServiceForm serviceOrderId={id} catalog={serviceCatalogRows} /> : undefined}>
               {serviceRows.map((item) => (
                 <ItemRow
                   key={item.id}

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { ModulePlaceholder } from "@/components/shared/module-placeholder";
@@ -5,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { requireAccess } from "@/lib/access";
+import { hasAccess, requireAccess } from "@/lib/access";
 import { getRequiredPermissionForRoute } from "@/lib/route-access";
 
 const config: Record<string, { title: string; description: string; table: string; select: string }> = {
@@ -68,21 +69,32 @@ export default async function GenericSection({ params }: { params: Promise<{ sec
   }
   if (section === "configuracoes") {
     await requireAccess("settings.manage");
+    const canManageCatalog = await hasAccess("service_catalog.manage");
+    const settingsCards: Array<[string, string, string]> = [
+      ["Usuários e permissões", "/configuracoes/usuarios", "Abrir configuração"],
+      ...(canManageCatalog
+        ? ([
+            [
+              "Serviços e valores",
+              "/configuracoes/servicos",
+              "Catálogo de serviços pré-definidos para O.S.",
+            ],
+          ] as Array<[string, string, string]>)
+        : []),
+      ["Lixeira", "/configuracoes/lixeira", "Abrir configuração"],
+      ["Importação", "/configuracoes/importacao", "Abrir configuração"],
+      ["Backups", "/configuracoes/backups", "Abrir configuração"],
+    ];
     return (
-      <ModulePlaceholder title="Configurações" description="Administração, importação, lixeira e backups">
+      <ModulePlaceholder title="Configurações" description="Administração, catálogo técnico, importação, lixeira e backups">
         <div className="grid gap-4 md:grid-cols-3">
-          {[
-            ["Usuários e permissões", "/configuracoes/usuarios"],
-            ["Lixeira", "/configuracoes/lixeira"],
-            ["Importação", "/configuracoes/importacao"],
-            ["Backups", "/configuracoes/backups"],
-          ].map(([x, href]) => (
-            <a href={href} key={x}>
+          {settingsCards.map(([x, href, desc]) => (
+            <Link href={href} key={x}>
               <Card className="p-5 transition hover:border-primary">
                 <h2 className="font-semibold">{x}</h2>
-                <p className="mt-2 text-sm text-muted">Abrir configuração</p>
+                <p className="mt-2 text-sm text-muted">{desc}</p>
               </Card>
-            </a>
+            </Link>
           ))}
         </div>
       </ModulePlaceholder>

@@ -2894,6 +2894,291 @@ export type Database = {
         }
         Relationships: []
       }
+      receipt_counters: {
+        Row: {
+          business_unit_id: string
+          last_number: number
+          organization_id: string
+          year: number
+        }
+        ComputedFields: never
+        Insert: {
+          business_unit_id: string
+          last_number?: number
+          organization_id: string
+          year: number
+        }
+        Update: {
+          business_unit_id?: string
+          last_number?: number
+          organization_id?: string
+          year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "receipt_counters_business_unit_id_fkey"
+            columns: ["business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "receipt_counters_organization_id_business_unit_id_fkey"
+            columns: ["organization_id", "business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "receipt_counters_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      receipt_items: {
+        Row: {
+          brand: string | null
+          color: string | null
+          condition: string
+          created_at: string
+          description: string
+          discount: number
+          id: string
+          imei1: string | null
+          imei2: string | null
+          kind: string
+          model: string | null
+          organization_id: string
+          position: number
+          product_id: string | null
+          quantity: number
+          ram: string | null
+          receipt_id: string
+          serial: string | null
+          storage: string | null
+          total: number
+          unit_price: number
+        }
+        ComputedFields: never
+        Insert: {
+          brand?: string | null
+          color?: string | null
+          condition?: string
+          created_at?: string
+          description: string
+          discount?: number
+          id?: string
+          imei1?: string | null
+          imei2?: string | null
+          kind: string
+          model?: string | null
+          organization_id: string
+          position?: number
+          product_id?: string | null
+          quantity: number
+          ram?: string | null
+          receipt_id: string
+          serial?: string | null
+          storage?: string | null
+          total: number
+          unit_price: number
+        }
+        Update: {
+          brand?: string | null
+          color?: string | null
+          condition?: string
+          created_at?: string
+          description?: string
+          discount?: number
+          id?: string
+          imei1?: string | null
+          imei2?: string | null
+          kind?: string
+          model?: string | null
+          organization_id?: string
+          position?: number
+          product_id?: string | null
+          quantity?: number
+          ram?: string | null
+          receipt_id?: string
+          serial?: string | null
+          storage?: string | null
+          total?: number
+          unit_price?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "receipt_items_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "receipt_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "receipt_items_receipt_id_fkey"
+            columns: ["receipt_id"]
+            isOneToOne: false
+            referencedRelation: "receipts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      receipts: {
+        Row: {
+          amount_in_words: string
+          business_unit_id: string
+          cancellation_reason: string | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          city: string
+          created_at: string
+          created_by: string
+          customer_address: string | null
+          customer_document: string | null
+          customer_id: string | null
+          customer_name: string
+          customer_phone: string | null
+          discount: number
+          id: string
+          idempotency_key: string
+          issued_on: string
+          issuer_snapshot: NonNullable<Json>
+          last_printed_at: string | null
+          notes: string | null
+          number: string
+          organization_id: string
+          payments: NonNullable<Json>
+          printed_count: number
+          show_signatures: boolean
+          source_id: string | null
+          source_type: string | null
+          status: string
+          total: number
+          warranty_days: number
+          warranty_text: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount_in_words: string
+          business_unit_id: string
+          cancellation_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          city?: string
+          created_at?: string
+          created_by: string
+          customer_address?: string | null
+          customer_document?: string | null
+          customer_id?: string | null
+          customer_name: string
+          customer_phone?: string | null
+          discount?: number
+          id?: string
+          idempotency_key: string
+          issued_on?: string
+          issuer_snapshot?: NonNullable<Json>
+          last_printed_at?: string | null
+          notes?: string | null
+          number: string
+          organization_id: string
+          payments?: NonNullable<Json>
+          printed_count?: number
+          show_signatures?: boolean
+          source_id?: string | null
+          source_type?: string | null
+          status?: string
+          total: number
+          warranty_days?: number
+          warranty_text?: string
+        }
+        Update: {
+          amount_in_words?: string
+          business_unit_id?: string
+          cancellation_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          city?: string
+          created_at?: string
+          created_by?: string
+          customer_address?: string | null
+          customer_document?: string | null
+          customer_id?: string | null
+          customer_name?: string
+          customer_phone?: string | null
+          discount?: number
+          id?: string
+          idempotency_key?: string
+          issued_on?: string
+          issuer_snapshot?: NonNullable<Json>
+          last_printed_at?: string | null
+          notes?: string | null
+          number?: string
+          organization_id?: string
+          payments?: NonNullable<Json>
+          printed_count?: number
+          show_signatures?: boolean
+          source_id?: string | null
+          source_type?: string | null
+          status?: string
+          total?: number
+          warranty_days?: number
+          warranty_text?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "receipts_business_unit_id_fkey"
+            columns: ["business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "receipts_cancelled_by_fkey"
+            columns: ["cancelled_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "receipts_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "receipts_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "receipts_organization_id_business_unit_id_fkey"
+            columns: ["organization_id", "business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "receipts_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       role_permissions: {
         Row: {
           permission_id: string
@@ -3147,6 +3432,7 @@ export type Database = {
           id: string
           name: string
           organization_id: string
+          position: number
           price: number
           updated_at: string
           warranty_days: number
@@ -3161,6 +3447,7 @@ export type Database = {
           id?: string
           name: string
           organization_id: string
+          position?: number
           price?: number
           updated_at?: string
           warranty_days?: number
@@ -3174,6 +3461,7 @@ export type Database = {
           id?: string
           name?: string
           organization_id?: string
+          position?: number
           price?: number
           updated_at?: string
           warranty_days?: number
@@ -4720,6 +5008,10 @@ export type Database = {
         Args: { p_email: string; p_profile_id: string }
         Returns: undefined
       }
+      archive_service_catalog_item: {
+        Args: { p_id: string }
+        Returns: undefined
+      }
       bill_service_order: {
         Args: {
           p_cash_session_id?: string
@@ -4743,6 +5035,10 @@ export type Database = {
       }
       cancel_account_payable: {
         Args: { p_payable_id: string; p_reason: string }
+        Returns: undefined
+      }
+      cancel_receipt: {
+        Args: { p_id: string; p_reason: string }
         Returns: undefined
       }
       cancel_sale: {
@@ -4824,6 +5120,10 @@ export type Database = {
         }
         Returns: string
       }
+      create_customer: {
+        Args: { p_address?: Json; p_customer: Json }
+        Returns: string
+      }
       create_ecommerce_product: { Args: { p_input: Json }; Returns: Json }
       create_public_order:
         | {
@@ -4871,6 +5171,7 @@ export type Database = {
         }
         Returns: string
       }
+      create_receipt: { Args: { p_payload: Json }; Returns: string }
       create_service_order: {
         Args: {
           p_access_instructions?: string
@@ -4895,11 +5196,47 @@ export type Database = {
         }
         Returns: string
       }
+      create_service_order_with_items: {
+        Args: {
+          p_access_instructions?: string
+          p_accessories?: string
+          p_assigned_technician_id?: string
+          p_brand_name?: string
+          p_business_unit_id: string
+          p_color?: string
+          p_customer_id: string
+          p_equipment_name: string
+          p_estimated_delivery_at?: string
+          p_general_notes?: string
+          p_imei?: string
+          p_invoice_number?: string
+          p_is_warranty?: boolean
+          p_model_name?: string
+          p_parts?: Json
+          p_reported_defect: string
+          p_serial_number?: string
+          p_services?: Json
+          p_visible_damage?: string
+          p_voltage?: string
+          p_warranty_reference_id?: string
+        }
+        Returns: string
+      }
       current_organization_id: {
         Args: Record<PropertyKey, never>
         Returns: string
       }
       current_profile_id: { Args: Record<PropertyKey, never>; Returns: string }
+      find_receipts_by_imei: {
+        Args: { p_imei: string }
+        Returns: {
+          customer_masked: string
+          issued_on: string
+          number: string
+          receipt_id: string
+          status: string
+        }[]
+      }
       get_checkout_conversion_metrics: {
         Args: { p_business_unit_id: string; p_from?: string; p_to?: string }
         Returns: Json
@@ -4998,6 +5335,7 @@ export type Database = {
         }
         Returns: string
       }
+      register_receipt_print: { Args: { p_id: string }; Returns: number }
       register_service_order_photo: {
         Args: {
           p_caption?: string
@@ -5193,6 +5531,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      update_customer: {
+        Args: { p_address?: Json; p_customer: Json; p_customer_id: string }
+        Returns: string
+      }
       update_service_order_details: {
         Args: {
           p_accessories?: string
@@ -5213,6 +5555,38 @@ export type Database = {
           p_voltage?: string
         }
         Returns: undefined
+      }
+      upsert_service_catalog_item: {
+        Args: {
+          p_active?: boolean
+          p_description?: string
+          p_estimated_minutes?: number
+          p_id?: string
+          p_name?: string
+          p_position?: number
+          p_price?: number
+          p_warranty_days?: number
+        }
+        Returns: {
+          active: boolean
+          created_at: string
+          deleted_at: string | null
+          description: string | null
+          estimated_minutes: number | null
+          id: string
+          name: string
+          organization_id: string
+          position: number
+          price: number
+          updated_at: string
+          warranty_days: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "service_catalog"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       user_has_business_unit_access: {
         Args: { p_business_unit_id: string }

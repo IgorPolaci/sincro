@@ -3,16 +3,105 @@
 import { FormEvent,useActionState,useState,useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addChecklistItem,addServiceOrderNote,addServiceOrderPart,addServiceOrderService,registerServiceOrderPhoto,removeServiceOrderItem,updateChecklistItem,type ServiceOrderActionState,type ServiceOrderBillingResult } from "./actions";
+import type { ServiceCatalogOption } from "./catalog-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createClient } from "@/lib/supabase/client";
+import { formatCurrency } from "@/lib/utils";
 
 const initial:ServiceOrderActionState={};
 function ErrorMessage({error}:{error?:string}){return error?<p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>:null}
 
-export function AddServiceForm({serviceOrderId}:{serviceOrderId:string}){
-  const [state,action,pending]=useActionState(addServiceOrderService,initial);
-  return <form action={action} className="space-y-4"><input type="hidden" name="serviceOrderId" value={serviceOrderId}/><label className="block text-sm font-medium">Descrição<Input name="description" className="mt-2" required/></label><div className="grid gap-4 sm:grid-cols-4"><NumberField name="quantity" label="Qtd." defaultValue="1" step="0.001"/><NumberField name="unitPrice" label="Valor unitário" defaultValue="0"/><NumberField name="discount" label="Desconto" defaultValue="0"/><NumberField name="warrantyDays" label="Garantia (dias)" defaultValue="90" step="1"/></div><ErrorMessage error={state.error}/><Button disabled={pending}>{pending?'Adicionando…':'Adicionar serviço'}</Button></form>;
+export function AddServiceForm({
+  serviceOrderId,
+  catalog = [],
+}: {
+  serviceOrderId: string;
+  catalog?: ServiceCatalogOption[];
+}) {
+  const [state, action, pending] = useActionState(addServiceOrderService, initial);
+  const [serviceId, setServiceId] = useState("");
+  const [description, setDescription] = useState("");
+  const [unitPrice, setUnitPrice] = useState("0");
+  const [warrantyDays, setWarrantyDays] = useState("90");
+
+  function handleSelectCatalog(selectedId: string) {
+    setServiceId(selectedId);
+    if (!selectedId) return;
+    const found = catalog.find((item) => item.id === selectedId);
+    if (!found) return;
+    setDescription(
+      found.description?.trim() ? `${found.name} — ${found.description.trim()}` : found.name,
+    );
+    setUnitPrice(Number(found.price).toFixed(2));
+    setWarrantyDays(String(found.warranty_days));
+  }
+
+  return (
+    <form action={action} className="space-y-4">
+      <input type="hidden" name="serviceOrderId" value={serviceOrderId} />
+      <input type="hidden" name="serviceId" value={serviceId} />
+      {catalog.length > 0 && (
+        <label className="block text-sm font-medium">
+          Serviço do catálogo (opcional)
+          <select
+            value={serviceId}
+            onChange={(e) => handleSelectCatalog(e.target.value)}
+            className="mt-2 h-10 w-full rounded-lg border bg-white px-3 text-sm"
+          >
+            <option value="">Outro (digitar manualmente)</option>
+            {catalog.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} — {formatCurrency(item.price)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="block text-sm font-medium">
+        Descrição
+        <Input
+          name="description"
+          className="mt-2"
+          required
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
+      <div className="grid gap-4 sm:grid-cols-4">
+        <NumberField name="quantity" label="Qtd." defaultValue="1" step="0.001" />
+        <label className="text-sm font-medium">
+          Valor unitário
+          <Input
+            className="mt-2"
+            name="unitPrice"
+            type="number"
+            min="0"
+            step="0.01"
+            value={unitPrice}
+            onChange={(e) => setUnitPrice(e.target.value)}
+            required
+          />
+        </label>
+        <NumberField name="discount" label="Desconto" defaultValue="0" />
+        <label className="text-sm font-medium">
+          Garantia (dias)
+          <Input
+            className="mt-2"
+            name="warrantyDays"
+            type="number"
+            min="0"
+            step="1"
+            value={warrantyDays}
+            onChange={(e) => setWarrantyDays(e.target.value)}
+            required
+          />
+        </label>
+      </div>
+      <ErrorMessage error={state.error} />
+      <Button disabled={pending}>{pending ? "Adicionando…" : "Adicionar serviço"}</Button>
+    </form>
+  );
 }
 
 type ProductOption={id:string;name:string;sku:string;sale_price:number|string;stock:number|string};

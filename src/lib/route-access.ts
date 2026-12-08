@@ -154,6 +154,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, PermissionRequirement>> 
   "/api/relatorios/vendas.csv": "report.view",
   "/api/assistencia/retiradas.csv": "report.view",
   "/auditoria": "audit.view",
+  "/configuracoes/servicos": "service_catalog.manage",
   "/configuracoes/usuarios": "user.manage",
   "/configuracoes": "settings.manage",
   "/usuarios": "user.manage",

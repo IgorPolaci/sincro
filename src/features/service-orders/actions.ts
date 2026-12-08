@@ -14,6 +14,7 @@ import {
   checklistItemSchema,
   checklistUpdateSchema,
   loadMoreServiceOrdersSchema,
+  parseInitialServiceOrderItems,
   reorderServiceOrderStatusesSchema,
   saveServiceOrderStatusSchema,
   scheduleServiceOrderPickupSchema,
@@ -37,12 +38,24 @@ export type ServiceOrderBillingResult = { error?: string; success?: string };
 export async function createServiceOrder(_: ServiceOrderActionState, formData: FormData): Promise<ServiceOrderActionState> {
   const parsed = serviceOrderSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  const parsedItems = parseInitialServiceOrderItems(
+    formData.get("servicesJson"),
+    formData.get("partsJson"),
+  );
+  if ("error" in parsedItems) return { error: parsedItems.error };
+
   const { current } = await getBusinessUnitContext();
   if (!current || current.type !== 'TECHNICAL_ASSISTANCE') return { error: 'Selecione o segmento Assistência Técnica.' };
   if (!(await can({ businessUnitId: current.id }, 'service_order.create'))) return { error: 'Você não possui permissão para abrir O.S.' };
+
+  const hasInitialItems = parsedItems.services.length > 0 || parsedItems.parts.length > 0;
+  if (hasInitialItems && !(await can({ businessUnitId: current.id }, 'service_order.update'))) {
+    return { error: 'Você não possui permissão para adicionar serviços ou peças na O.S.' };
+  }
+
   const input = parsed.data;
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc('create_service_order', {
+  const baseParams = {
     p_business_unit_id: current.id, p_customer_id: input.customerId, p_equipment_name: input.equipmentName,
     p_reported_defect: input.reportedDefect, p_brand_name: input.brandName ?? undefined, p_model_name: input.modelName ?? undefined,
     p_serial_number: input.serialNumber ?? undefined, p_imei: input.imei ?? undefined, p_color: input.color ?? undefined, p_voltage: input.voltage ?? undefined,
@@ -50,9 +63,27 @@ export async function createServiceOrder(_: ServiceOrderActionState, formData: F
     p_general_notes: input.generalNotes ?? undefined, p_access_instructions: input.accessInstructions ?? undefined,
     p_assigned_technician_id: input.assignedTechnicianId ?? undefined, p_estimated_delivery_at: input.estimatedDeliveryAt ?? undefined,
     p_is_warranty: input.isWarranty, p_warranty_reference_id: input.warrantyReferenceId ?? undefined,
-  });
-  if (error) return { error: error.message.includes('Acesso negado') ? 'Você não possui permissão para abrir O.S.' : 'Não foi possível abrir a ordem de serviço.' };
+  };
+
+  const { data, error } = hasInitialItems
+    ? await supabase.rpc('create_service_order_with_items', {
+        ...baseParams,
+        p_services: parsedItems.services,
+        p_parts: parsedItems.parts,
+      })
+    : await supabase.rpc('create_service_order', baseParams);
+
+  if (error) {
+    if (error.message.includes('Acesso negado')) return { error: 'Você não possui permissão para abrir O.S.' };
+    if (error.message.includes('Estoque insuficiente')) return { error: 'Estoque insuficiente para uma das peças selecionadas.' };
+    if (error.message.includes('Desconto maior')) return { error: error.message };
+    if (error.message.includes('Serviço não encontrado') || error.message.includes('Produto não encontrado')) {
+      return { error: 'Um dos serviços ou peças selecionados não está mais disponível.' };
+    }
+    return { error: 'Não foi possível abrir a ordem de serviço.' };
+  }
   revalidatePath('/ordens-de-servico');
+  revalidatePath('/dashboard');
   redirect(`/ordens-de-servico/${data}`);
 }
 
@@ -121,7 +152,15 @@ export async function addServiceOrderService(_: ServiceOrderActionState, formDat
   const parsed = serviceOrderServiceSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const supabase = await createClient();
-  const { error } = await supabase.rpc('add_service_order_service', { p_service_order_id: parsed.data.serviceOrderId, p_description: parsed.data.description, p_quantity: parsed.data.quantity, p_unit_price: parsed.data.unitPrice, p_discount: parsed.data.discount, p_warranty_days: parsed.data.warrantyDays, p_service_id: null });
+  const { error } = await supabase.rpc('add_service_order_service', {
+    p_service_order_id: parsed.data.serviceOrderId,
+    p_description: parsed.data.description,
+    p_quantity: parsed.data.quantity,
+    p_unit_price: parsed.data.unitPrice,
+    p_discount: parsed.data.discount,
+    p_warranty_days: parsed.data.warrantyDays,
+    p_service_id: parsed.data.serviceId ?? null,
+  });
   if (error) return { error: error.message.includes('não permite') ? 'Esta O.S. não permite novos itens.' : 'Não foi possível adicionar o serviço.' };
   revalidatePath(`/ordens-de-servico/${parsed.data.serviceOrderId}`);
   return {};
