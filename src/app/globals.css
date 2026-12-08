@@ -327,13 +327,30 @@ a {
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
-.dashboard-shell .print-sheet {
+.dashboard-shell .print-sheet,
+.dashboard-shell.theme-mh .print-sheet,
+.dashboard-shell.theme-mh .print-sheet.bg-white {
   --border: #cbd5e1;
-  background-color: #ffffff;
-  color: #0f172a;
+  --background: #ffffff;
+  --foreground: #000000;
+  --card: #ffffff;
+  background-color: #ffffff !important;
+  color: #000000 !important;
 }
-.dashboard-shell .print-sheet .bg-white {
-  background-color: #ffffff;
+.dashboard-shell.theme-mh .print-sheet .bg-white {
+  background-color: #ffffff !important;
+}
+.dashboard-shell.theme-mh .print-sheet .text-slate-900 {
+  color: #000000 !important;
+}
+.dashboard-shell.theme-mh .print-sheet .text-slate-800 {
+  color: #0f172a !important;
+}
+.dashboard-shell.theme-mh .print-sheet .text-slate-700 {
+  color: #1e293b !important;
+}
+.dashboard-shell.theme-mh .print-sheet .text-slate-600 {
+  color: #334155 !important;
 }
 .dashboard-shell .print-sheet .bg-slate-50,
 .dashboard-shell .print-sheet .bg-slate-50\/70 {
@@ -401,8 +418,14 @@ a {
     size: A4;
     margin: 6mm;
   }
-  body {
-    background: #ffffff;
+  html,
+  body,
+  .dashboard-shell,
+  .dashboard-shell.theme-mh {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #000000 !important;
+    min-height: 0 !important;
   }
   body aside,
   body > div > header,
@@ -418,11 +441,13 @@ a {
   .print-document {
     min-height: 0;
     padding: 0;
-    background: #ffffff;
+    background: #ffffff !important;
   }
   .print-sheet {
-    margin: 0;
-    box-shadow: none;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
   }
   .print-sheet--a4 {
     width: 100%;

@@ -30,7 +30,7 @@ export function ReceiptPrintToolbar({
   }, [autoprint]);
 
   return (
-    <div className="print:hidden fixed inset-x-0 top-0 z-50 border-b bg-white/95 px-4 py-3 text-slate-900 shadow-sm backdrop-blur">
+    <div className="bg-card/95 border-border text-foreground print:hidden fixed inset-x-0 top-0 z-50 border-b px-4 py-3 shadow-sm backdrop-blur">
       <div className="mx-auto flex w-full max-w-[210mm] flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Button variant="secondary" onClick={() => router.push(`/recibos/${receiptId}`)}>
@@ -41,11 +41,11 @@ export function ReceiptPrintToolbar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border bg-slate-100 p-0.5 text-xs font-semibold">
+          <div className="bg-surface border-border inline-flex rounded-lg border p-0.5 text-xs font-semibold">
             <Link
               href={`/recibos/${receiptId}/imprimir?format=a4`}
               className={`rounded-md px-2.5 py-1.5 transition ${
-                format === "A4" && !twoCopies ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
+                format === "A4" && !twoCopies ? "bg-primary text-white shadow-xs" : "text-muted hover:text-foreground"
               }`}
             >
               A4
@@ -53,7 +53,7 @@ export function ReceiptPrintToolbar({
             <Link
               href={`/recibos/${receiptId}/imprimir?format=a4&vias=2`}
               className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 transition ${
-                format === "A4" && twoCopies ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
+                format === "A4" && twoCopies ? "bg-primary text-white shadow-xs" : "text-muted hover:text-foreground"
               }`}
             >
               <Copy className="h-3 w-3" />
@@ -62,7 +62,7 @@ export function ReceiptPrintToolbar({
             <Link
               href={`/recibos/${receiptId}/imprimir?format=thermal80`}
               className={`rounded-md px-2.5 py-1.5 transition ${
-                format === "THERMAL_80" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
+                format === "THERMAL_80" ? "bg-primary text-white shadow-xs" : "text-muted hover:text-foreground"
               }`}
             >
               Térmico 80 mm

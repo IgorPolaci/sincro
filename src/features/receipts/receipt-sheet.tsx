@@ -34,10 +34,25 @@ export type ReceiptSheetData = {
 
 export type ReceiptPaperFormat = "A4" | "THERMAL_80";
 
+function splitWarrantyParagraphs(raw: string): string[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  if (trimmed.includes("\n")) {
+    return trimmed
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+  }
+  return trimmed
+    .split(/(?<=;)\s+(?=ESTA GARANTIA\b)/i)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 function renderWarrantyParagraph(text: string) {
-  const tokens = text.split(/(COBRE|NÃO COBRE|\d+\s+DIAS?)/g);
+  const tokens = text.split(/(NÃO COBRE:|COBRE|\d+\s+DIAS?)/g);
   return tokens.map((token, index) => {
-    if (token === "COBRE" || token === "NÃO COBRE" || /^\d+\s+DIAS?$/.test(token)) {
+    if (token === "COBRE" || token === "NÃO COBRE:" || /^\d+\s+DIAS?$/.test(token)) {
       return <strong key={index}>{token}</strong>;
     }
     return <span key={index}>{token}</span>;
@@ -92,7 +107,10 @@ export function ReceiptSheet({
 
   if (format === "THERMAL_80") {
     return (
-      <article className="print-sheet print-sheet--80 relative overflow-hidden bg-white text-slate-900">
+      <article
+        style={{ backgroundColor: "#ffffff", color: "#000000" }}
+        className="print-sheet print-sheet--80 relative overflow-hidden"
+      >
         {isCancelled && <CancelledWatermark compact />}
         <header className="border-b border-slate-900 pb-2 text-center">
           <div className="mb-1 flex justify-center">
@@ -144,7 +162,10 @@ export function ReceiptSheet({
                 <div key={index} className="space-y-0.5">
                   <div className="flex justify-between gap-2 font-semibold">
                     <span>
-                      {item.quantity}× {item.kind === "PHONE" ? [item.brand, item.model].filter(Boolean).join(" ") || item.description : item.description}
+                      {item.quantity}×{" "}
+                      {item.kind === "PHONE"
+                        ? [item.brand, item.model].filter(Boolean).join(" ") || item.description
+                        : item.description}
                     </span>
                     <span className="shrink-0 tabular-nums">{formatCentsBrl(lineCents)}</span>
                   </div>
@@ -175,16 +196,17 @@ export function ReceiptSheet({
               </p>
             )}
             <p className="text-xs font-bold">TOTAL: {body.totalFormatted}</p>
-            <p className="text-left text-[9.5px] text-slate-700">
-              ({body.amountInWords})
-            </p>
+            <p className="text-left text-[9.5px] text-slate-700">({body.amountInWords})</p>
             {receipt.payments.length > 0 && (
               <div className="pt-1 text-left text-[9.5px] text-slate-700">
                 <strong>Pagamento:</strong>{" "}
                 {receipt.payments
                   .map((p) => {
                     const label = RECEIPT_PAYMENT_LABELS[p.method as ReceiptPaymentMethod] ?? p.method;
-                    const inst = p.method === "CREDIT_CARD" && p.installments && p.installments > 1 ? ` ${p.installments}x` : "";
+                    const inst =
+                      p.method === "CREDIT_CARD" && p.installments && p.installments > 1
+                        ? ` ${p.installments}x`
+                        : "";
                     return `${label}${inst} (${formatCentsBrl(reaisToCents(p.amount))})`;
                   })
                   .join(" + ")}
@@ -195,7 +217,11 @@ export function ReceiptSheet({
           {receipt.warranty_text && (
             <div className="space-y-1 text-[9px] leading-relaxed text-slate-700">
               <p className="text-center font-bold uppercase">TERMO DE GARANTIA</p>
-              <p className="text-justify">{renderWarrantyParagraph(receipt.warranty_text)}</p>
+              {splitWarrantyParagraphs(receipt.warranty_text).map((para, idx) => (
+                <p key={idx} className="text-justify">
+                  {renderWarrantyParagraph(para)}
+                </p>
+              ))}
             </div>
           )}
 
@@ -219,7 +245,8 @@ export function ReceiptSheet({
 
   return (
     <article
-      className={`print-sheet relative overflow-hidden bg-white text-slate-900 ${
+      style={{ backgroundColor: "#ffffff", color: "#000000" }}
+      className={`print-sheet relative overflow-hidden ${
         twoCopies ? "print-sheet--receipt-a4-two" : "print-sheet--receipt-a4"
       } ${preview ? "shadow-md" : ""}`}
     >
@@ -265,28 +292,33 @@ function ReceiptA4Section({
   compact?: boolean;
   viaLabel?: string;
 }) {
-  const bodyTextClass = compact ? "text-[10pt] leading-[1.38]" : "text-[12pt] leading-[1.5]";
-  const warrantyTextClass = compact ? "text-[8.5pt] leading-[1.35]" : "text-[10.5pt] leading-[1.45]";
+  const bodyTextClass = compact ? "text-[10pt] leading-[1.4]" : "text-[11.5pt] leading-[1.6]";
+  const warrantyTextClass = compact ? "text-[8.5pt] leading-[1.35]" : "text-[10.5pt] leading-[1.5]";
+  const warrantyParagraphs = splitWarrantyParagraphs(receipt.warranty_text);
 
   return (
-    <section className="relative text-slate-900">
-      {/* Cabeçalho idêntico ao modelo MH */}
+    <section className="relative text-black" style={{ color: "#000000" }}>
+      {/* Cabeçalho fiel ao modelo MH */}
       <header className="flex items-start justify-between gap-6">
         <div className="shrink-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={issuer.logo_url || MH_BRAND.logo}
             alt={issuer.name}
-            className={compact ? "h-14 w-auto object-contain" : "h-20 w-auto object-contain"}
+            className={compact ? "h-16 w-auto object-contain" : "h-28 w-auto object-contain"}
           />
         </div>
-        <div className={`text-right ${compact ? "text-[9pt] leading-snug" : "text-[10.5pt] leading-snug"}`}>
+        <div
+          className={`text-right ${
+            compact ? "space-y-0.5 text-[9pt] leading-snug" : "space-y-1.5 text-[11pt] leading-snug"
+          }`}
+        >
           <p className="font-bold uppercase">{issuer.name}</p>
           <p>CNPJ: {issuer.document}</p>
           <p className="uppercase">{issuer.address}</p>
           <p>CELL: {issuer.phone}</p>
           {(receipt.number || viaLabel) && (
-            <p className="mt-1 text-[8.5pt] font-semibold tracking-wide text-slate-600 uppercase">
+            <p className="pt-0.5 text-[8.5pt] font-semibold tracking-wide text-slate-600 uppercase">
               {[receipt.number, viaLabel].filter(Boolean).join(" · ")}
             </p>
           )}
@@ -296,14 +328,14 @@ function ReceiptA4Section({
       {/* Título centralizado */}
       <h1
         className={`text-center font-bold tracking-wide uppercase ${
-          compact ? "mt-3 mb-3 text-[12pt]" : "mt-7 mb-6 text-[14pt]"
+          compact ? "mt-3 mb-3 text-[11.5pt]" : "mt-10 mb-8 text-[13pt]"
         }`}
       >
         RECIBO DE VENDA
       </h1>
 
       {/* Corpo principal */}
-      <div className={`space-y-3 uppercase ${bodyTextClass}`}>
+      <div className={`space-y-3.5 uppercase ${bodyTextClass}`}>
         <p>
           RECEBI(EMOS) DE: <strong>{body.customerNameUpper}</strong>
           {body.documentLabel && body.documentFormatted ? (
@@ -369,25 +401,40 @@ function ReceiptA4Section({
       </div>
 
       {/* Data alinhada à direita */}
-      <p className={`text-right uppercase ${bodyTextClass} ${compact ? "mt-3" : "mt-6"}`}>
+      <p className={`text-right uppercase ${bodyTextClass} ${compact ? "mt-3" : "mt-8"}`}>
         {body.cityAndDateLine}
       </p>
 
       {/* Termo de garantia */}
-      {receipt.warranty_text.trim() !== "" && (
-        <div className={compact ? "mt-3" : "mt-7"}>
-          <h2 className={`text-center font-bold uppercase ${compact ? "mb-1.5 text-[10.5pt]" : "mb-3 text-[12pt]"}`}>
+      {warrantyParagraphs.length > 0 && (
+        <div className={compact ? "mt-3 space-y-1.5" : "mt-10 space-y-3"}>
+          <h2
+            className={`text-center font-bold uppercase ${
+              compact ? "mb-1 text-[10pt]" : "mb-2 text-[11.5pt]"
+            }`}
+          >
             TERMO DE GARANTIA
           </h2>
-          <p className={`text-justify uppercase ${warrantyTextClass}`}>
-            {renderWarrantyParagraph(receipt.warranty_text)}
-          </p>
+          {warrantyParagraphs.map((para, idx) => {
+            const isCentered =
+              idx === 0 || (warrantyParagraphs.length >= 3 && idx === 1 && /COBRE APENAS/i.test(para));
+            return (
+              <p
+                key={idx}
+                className={`uppercase ${warrantyTextClass} ${
+                  isCentered ? "text-center" : "text-justify"
+                }`}
+              >
+                {renderWarrantyParagraph(para)}
+              </p>
+            );
+          })}
         </div>
       )}
 
       {/* Observações opcionais */}
       {receipt.notes && receipt.notes.trim() !== "" && (
-        <p className={`mt-3 text-slate-700 ${compact ? "text-[8.5pt]" : "text-[9.5pt]"}`}>
+        <p className={`mt-4 text-slate-700 ${compact ? "text-[8.5pt]" : "text-[9.5pt]"}`}>
           <strong>Observações:</strong> {receipt.notes}
         </p>
       )}
@@ -396,10 +443,10 @@ function ReceiptA4Section({
       {receipt.show_signatures && (
         <div className={`grid grid-cols-2 gap-10 ${compact ? "mt-7" : "mt-14"}`}>
           <div className="text-center text-[9.5pt]">
-            <div className="border-t border-slate-700 pt-1 uppercase">{issuer.name}</div>
+            <div className="border-t border-black pt-1 uppercase">{issuer.name}</div>
           </div>
           <div className="text-center text-[9.5pt]">
-            <div className="border-t border-slate-700 pt-1 uppercase">{body.customerNameUpper}</div>
+            <div className="border-t border-black pt-1 uppercase">{body.customerNameUpper}</div>
           </div>
         </div>
       )}
