@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { MapPin } from "lucide-react";
+import { MapPin, Pencil } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext, type BusinessUnit } from "@/lib/business-units";
-import { requireAccess } from "@/lib/access";
+import { hasAccess, requireAccess } from "@/lib/access";
+import { formatCep, formatDocument } from "@/lib/br-documents";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -74,7 +75,12 @@ type PageProps = {
 
 export default async function CustomerDetail({ params, searchParams }: PageProps) {
   await requireAccess("customer.view");
-  const [{ id }, query, { current }] = await Promise.all([params, searchParams, getBusinessUnitContext()]);
+  const [{ id }, query, { current }, canUpdate] = await Promise.all([
+    params,
+    searchParams,
+    getBusinessUnitContext(),
+    hasAccess("customer.update"),
+  ]);
   if (query.aba === "financeiro") notFound();
   if (!current) notFound();
   const activeTab = isTab(query.aba) ? query.aba : "dados";
@@ -87,13 +93,27 @@ export default async function CustomerDetail({ params, searchParams }: PageProps
     .maybeSingle();
   if (!data) notFound();
   const customer = data as Customer;
+  const formattedDocument = formatDocument(customer.document, customer.type);
 
   return (
     <>
       <PageHeader
         title={customer.name}
-        description={customer.document || "Cliente sem documento cadastrado"}
-        action={<Badge tone={customer.active ? "success" : "neutral"}>{customer.active ? "Ativo" : "Inativo"}</Badge>}
+        description={formattedDocument || "Cliente sem documento cadastrado"}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            {canUpdate && (
+              <Link
+                href={`/clientes/${customer.id}/editar`}
+                className="border-border bg-card hover:bg-surface-elevated inline-flex h-9 items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold transition"
+              >
+                <Pencil className="h-4 w-4" />
+                Editar
+              </Link>
+            )}
+            <Badge tone={customer.active ? "success" : "neutral"}>{customer.active ? "Ativo" : "Inativo"}</Badge>
+          </div>
+        }
       />
       <nav aria-label="Seções do cliente" className="flex gap-2 overflow-x-auto border-b">
         {tabs.map((tab) => (
@@ -111,25 +131,57 @@ export default async function CustomerDetail({ params, searchParams }: PageProps
           </Link>
         ))}
       </nav>
-      <CustomerTabContent tab={activeTab} customer={customer} unit={current} />
+      <CustomerTabContent tab={activeTab} customer={customer} unit={current} canUpdate={canUpdate} />
     </>
   );
 }
 
-async function CustomerTabContent({ tab, customer, unit }: { tab: TabId; customer: Customer; unit: BusinessUnit }) {
+async function CustomerTabContent({
+  tab,
+  customer,
+  unit,
+  canUpdate,
+}: {
+  tab: TabId;
+  customer: Customer;
+  unit: BusinessUnit;
+  canUpdate: boolean;
+}) {
   if (tab === "dados") return <GeneralData customer={customer} />;
-  if (tab === "endereco") return <Addresses customerId={customer.id} />;
+  if (tab === "endereco") return <Addresses customerId={customer.id} canUpdate={canUpdate} />;
   if (tab === "compras") return <Purchases customerId={customer.id} unit={unit} />;
   if (tab === "orcamentos") return <Quotes customerId={customer.id} unit={unit} />;
   return <History customer={customer} />;
 }
 
-function GeneralData({ customer }: { customer: Customer }) {
+async function GeneralData({ customer }: { customer: Customer }) {
+  const supabase = await createClient();
+  const { data: addressRows } = await supabase
+    .from("customer_addresses")
+    .select("id,type,zip_code,street,number,complement,neighborhood,city,state,country,is_primary")
+    .eq("customer_id", customer.id)
+    .order("is_primary", { ascending: false })
+    .order("created_at")
+    .limit(1);
+
+  const primaryAddress = ((addressRows as Address[] | null)?.[0] ?? null) as Address | null;
+  const addressSummary = primaryAddress
+    ? [
+        formatStreet(primaryAddress),
+        formatCity(primaryAddress),
+        primaryAddress.zip_code ? `CEP ${formatCep(primaryAddress.zip_code)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
+
   const fields = [
     ["Tipo", customer.type === "PERSON" ? "Pessoa física" : "Pessoa jurídica"],
+    ["Documento", formatDocument(customer.document, customer.type)],
     ["E-mail", customer.email],
     ["Telefone", customer.phone],
     ["WhatsApp", customer.whatsapp],
+    ["Endereço", addressSummary],
     ["Razão social", customer.legal_name],
     ["Inscrição estadual", customer.state_registration],
     ["Nascimento", formatDate(customer.birth_date)],
@@ -148,7 +200,7 @@ function GeneralData({ customer }: { customer: Customer }) {
   );
 }
 
-async function Addresses({ customerId }: { customerId: string }) {
+async function Addresses({ customerId, canUpdate }: { customerId: string; canUpdate: boolean }) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("customer_addresses")
@@ -159,26 +211,50 @@ async function Addresses({ customerId }: { customerId: string }) {
   const addresses = (data ?? []) as Address[];
   if (!addresses.length)
     return (
-      <Card>
+      <Card className="space-y-4 p-6">
         <EmptyState title="Nenhum endereço cadastrado" description="Este cliente ainda não possui um endereço salvo." />
+        {canUpdate && (
+          <div className="flex justify-center">
+            <Link
+              href={`/clientes/${customerId}/editar#endereco`}
+              className="bg-primary hover:bg-primary-dark inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white transition"
+            >
+              <Pencil className="h-4 w-4" />
+              Cadastrar endereço
+            </Link>
+          </div>
+        )}
       </Card>
     );
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      {addresses.map((address) => (
-        <Card key={address.id} className="p-5">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-2">
-              <MapPin className="text-primary h-4 w-4" />
-              <h2 className="font-semibold">{address.type === "MAIN" ? "Endereço principal" : address.type}</h2>
+    <div className="space-y-4">
+      {canUpdate && (
+        <div className="flex justify-end">
+          <Link
+            href={`/clientes/${customerId}/editar#endereco`}
+            className="border-border bg-card hover:bg-surface-elevated inline-flex h-9 items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold transition"
+          >
+            <Pencil className="h-4 w-4" />
+            Editar endereço
+          </Link>
+        </div>
+      )}
+      <div className="grid gap-4 md:grid-cols-2">
+        {addresses.map((address) => (
+          <Card key={address.id} className="p-5">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-center gap-2">
+                <MapPin className="text-primary h-4 w-4" />
+                <h2 className="font-semibold">{address.type === "MAIN" ? "Endereço principal" : address.type}</h2>
+              </div>
+              {address.is_primary && <Badge tone="success">Principal</Badge>}
             </div>
-            {address.is_primary && <Badge tone="success">Principal</Badge>}
-          </div>
-          <p className="mt-4 text-sm">{formatStreet(address)}</p>
-          <p className="text-muted mt-1 text-sm">{formatCity(address)}</p>
-          <p className="text-muted mt-1 text-sm">CEP {address.zip_code || "não informado"}</p>
-        </Card>
-      ))}
+            <p className="mt-4 text-sm">{formatStreet(address)}</p>
+            <p className="text-muted mt-1 text-sm">{formatCity(address)}</p>
+            <p className="text-muted mt-1 text-sm">CEP {formatCep(address.zip_code) || "não informado"}</p>
+          </Card>
+        ))}
+      </div>
     </div>
   );
 }

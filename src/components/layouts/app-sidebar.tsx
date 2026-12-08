@@ -7,6 +7,7 @@ import {
   BarChart3,
   Boxes,
   ClipboardList,
+  FileText,
   LayoutDashboard,
   Menu,
   Package,
@@ -36,6 +37,7 @@ const assistance = [
   ["/estoque", "Estoque de peças", Warehouse],
   ["/ordens-de-servico", "Ordens de serviço", Wrench],
   ["/vendas", "Venda no balcão", ShoppingCart],
+  ["/recibos", "Recibos", FileText],
 ] as const;
 const delivery = [
   ["/ecommerce", "E-commerce", Store],

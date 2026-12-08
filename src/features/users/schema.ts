@@ -151,6 +151,14 @@ export const PERMISSION_MATRIX_GROUPS: readonly PermissionMatrixGroup[] = [
         codes: ["sale.view", "sale.create"],
       },
       {
+        id: "receipts",
+        label: "Recibos de venda",
+        description: "Consultar, emitir e cancelar recibos de aparelhos e produtos",
+        route: "/recibos",
+        primaryCode: "receipt.view",
+        codes: ["receipt.view", "receipt.create", "receipt.cancel"],
+      },
+      {
         id: "cash",
         label: "Caixa",
         description: "Visualizar e operar sessões de caixa",

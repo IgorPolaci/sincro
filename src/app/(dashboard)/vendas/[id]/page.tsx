@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { FileText } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { requireAccess } from "@/lib/access";
+import { hasAccess, requireAccess } from "@/lib/access";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -62,6 +64,10 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
   ]);
   const paymentRows = (payments ?? []) as Payment[];
   const customerLabel = customer?.name ?? "Sem cliente vinculado";
+  const canGenerateReceipt =
+    current?.type === "TECHNICAL_ASSISTANCE" &&
+    sale.status === "COMPLETED" &&
+    (await hasAccess("receipt.create"));
 
   return (
     <>
@@ -69,9 +75,20 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
         title={`Venda ${sale.number}`}
         description={`${customerLabel} · ${formatDate(sale.created_at)}`}
         action={
-          <Badge tone={sale.status === "COMPLETED" ? "success" : "danger"}>
-            {sale.status === "COMPLETED" ? "CONCLUÍDA" : "CANCELADA"}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {canGenerateReceipt && (
+              <Link
+                href={`/recibos/novo?from=sale:${sale.id}`}
+                className="border-border bg-card hover:bg-surface-elevated inline-flex h-9 items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold transition"
+              >
+                <FileText className="h-4 w-4" />
+                Gerar recibo
+              </Link>
+            )}
+            <Badge tone={sale.status === "COMPLETED" ? "success" : "danger"}>
+              {sale.status === "COMPLETED" ? "CONCLUÍDA" : "CANCELADA"}
+            </Badge>
+          </div>
         }
       />
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">

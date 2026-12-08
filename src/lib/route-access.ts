@@ -14,7 +14,8 @@ export type MenuIconName =
   | "BarChart3"
   | "ShieldCheck"
   | "Store"
-  | "Settings";
+  | "Settings"
+  | "FileText";
 
 export type MenuItemDef = {
   href: string;
@@ -58,6 +59,12 @@ export const ASSISTANCE_MENU: readonly MenuGroupDef[] = [
       { href: "/produtos", label: "Peças e produtos", icon: "Package" },
       { href: "/estoque", label: "Estoque", icon: "Warehouse" },
       { href: "/vendas", label: "Venda no balcão", icon: "ShoppingCart" },
+      {
+        href: "/recibos",
+        label: "Recibos",
+        icon: "FileText",
+        description: "Venda de aparelhos e produtos",
+      },
     ],
   },
   {
@@ -120,6 +127,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, PermissionRequirement>> 
   "/monitoramento": "service_order.view",
   "/tv": "service_order.view",
   "/clientes/novo": "customer.create",
+  "/clientes/editar": "customer.update",
   "/clientes": "customer.view",
   "/produtos/novo": "product.create",
   "/produtos": "product.view",
@@ -130,6 +138,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, PermissionRequirement>> 
   "/orcamentos": "quote.view",
   "/vendas/nova": "sale.create",
   "/vendas": "sale.view",
+  "/recibos/novo": "receipt.create",
+  "/recibos": "receipt.view",
   "/pedidos": "delivery.view",
   "/ecommerce/produtos": "delivery.manage",
   "/ecommerce": "delivery.manage",
@@ -139,6 +149,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, PermissionRequirement>> 
   "/financeiro": "finance.view",
   "/relatorios/assistencia": "report.view",
   "/relatorios": "report.view",
+  "/api/relatorios/assistencia/recibos.csv": "report.view",
   "/api/relatorios/assistencia": "report.view",
   "/api/relatorios/vendas.csv": "report.view",
   "/api/assistencia/retiradas.csv": "report.view",

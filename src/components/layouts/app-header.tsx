@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ClipboardList,
+  FileText,
   Headphones,
   Home,
   LogOut,
@@ -60,6 +61,7 @@ const ICONS: Record<MenuIconName, typeof Home> = {
   ShieldCheck,
   Store,
   Settings,
+  FileText,
 };
 
 export function AppHeader({

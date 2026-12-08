@@ -15,6 +15,7 @@ export type CustomerRow = {
   phone: string | null;
   email: string | null;
   active: boolean;
+  location?: string | null;
 };
 
 const columns: ColumnDef<CustomerRow, unknown>[] = [
@@ -40,6 +41,11 @@ const columns: ColumnDef<CustomerRow, unknown>[] = [
   {
     accessorKey: "email",
     header: "E-mail",
+    cell: ({ getValue }) => (getValue() as string) || "—",
+  },
+  {
+    accessorKey: "location",
+    header: "Cidade / UF",
     cell: ({ getValue }) => (getValue() as string) || "—",
   },
   {

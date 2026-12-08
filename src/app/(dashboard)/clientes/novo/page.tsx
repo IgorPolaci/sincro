@@ -9,7 +9,7 @@ export default async function NewCustomerPage() {
   await requireAccess("customer.create");
   return (
     <>
-      <PageHeader title="Novo cliente" description="Preencha os dados principais. Endereços podem ser adicionados depois." />
+      <PageHeader title="Novo cliente" description="Preencha os dados principais e o endereço do cliente." />
       <Card className="p-6">
         <CustomerForm />
       </Card>

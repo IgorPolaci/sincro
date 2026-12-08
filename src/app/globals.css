@@ -374,6 +374,18 @@ a {
   min-height: 297mm;
   padding: 8mm 10mm;
 }
+.print-sheet--receipt-a4 {
+  width: 210mm;
+  min-height: 297mm;
+  padding: 25mm 20mm 20mm 30mm;
+  font-family: Calibri, Carlito, Arial, Helvetica, sans-serif;
+}
+.print-sheet--receipt-a4-two {
+  width: 210mm;
+  min-height: 297mm;
+  padding: 10mm 16mm;
+  font-family: Calibri, Carlito, Arial, Helvetica, sans-serif;
+}
 .print-sheet--80 {
   width: 80mm;
   min-height: 120mm;
@@ -416,6 +428,21 @@ a {
     width: 100%;
     min-height: 0;
     padding: 0;
+  }
+  .print-sheet--receipt-a4 {
+    width: 100%;
+    min-height: 0;
+    padding: 19mm 14mm 14mm 24mm;
+  }
+  .print-sheet--receipt-a4-two {
+    width: 100%;
+    min-height: 0;
+    padding: 6mm 10mm;
+  }
+  .print-sheet--80 {
+    width: 80mm;
+    min-height: 0;
+    padding: 4mm;
   }
 }
 

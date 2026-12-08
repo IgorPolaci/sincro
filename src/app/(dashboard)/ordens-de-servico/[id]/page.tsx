@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { MessageCircle, Pencil } from "lucide-react";
+import { FileText, MessageCircle, Pencil } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -179,6 +179,7 @@ export default async function ServiceOrderDetailPage({
   const whatsapp = (customer.whatsapp || customer.phone || "").replace(/\D/g, "");
   const remaining = Number(order.total) - Number(order.advance_amount);
   const canUpdate = permSet.has("service_order.update");
+  const canCreateReceipt = permSet.has("receipt.create");
   const canBill = permSet.has("finance.manage");
   const canRefund = canBill && permSet.has("service_order.cancel");
   const editing = mode === "edit" && canUpdate;
@@ -513,6 +514,17 @@ export default async function ServiceOrderDetailPage({
               >
                 Visualizar ficha para impressão
               </Link>
+            )}
+            {canCreateReceipt && (
+              <div className="border-border mt-4 border-t pt-4">
+                <Link
+                  href={`/recibos/novo?from=os:${id}`}
+                  className="border-border bg-surface-elevated text-foreground hover:border-primary/50 hover:text-primary inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Gerar recibo
+                </Link>
+              </div>
             )}
           </Card>
           {isReadyStatus(currentStatus.code) && (

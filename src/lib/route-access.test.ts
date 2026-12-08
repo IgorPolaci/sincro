@@ -88,8 +88,16 @@ describe("route-access e perfis padrão", () => {
       "/produtos",
       "/estoque",
       "/vendas",
+      "/recibos",
       "/monitoramento",
     ]);
+
+    expect(canAccessRoute("/recibos", ROLE_DEFAULT_PERMISSIONS.TECNICO)).toBe(false);
+    expect(canAccessRoute("/recibos/novo", ROLE_DEFAULT_PERMISSIONS.TECNICO)).toBe(false);
+    expect(canAccessRoute("/recibos", ROLE_DEFAULT_PERMISSIONS.ATENDENTE)).toBe(true);
+    expect(canAccessRoute("/recibos/novo", ROLE_DEFAULT_PERMISSIONS.ATENDENTE)).toBe(true);
+    expect(canAccessRoute("/clientes/editar", ROLE_DEFAULT_PERMISSIONS.ATENDENTE)).toBe(true);
+    expect(canAccessRoute("/clientes/editar", ROLE_DEFAULT_PERMISSIONS.TECNICO)).toBe(false);
 
     expect(canAccessRoute("/monitoramento", ROLE_DEFAULT_PERMISSIONS.TECNICO)).toBe(true);
     expect(canAccessRoute("/monitoramento", ROLE_DEFAULT_PERMISSIONS.ATENDENTE)).toBe(true);

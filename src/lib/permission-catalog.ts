@@ -34,6 +34,9 @@ export const permissions = [
   "service_order.secret.view",
   "delivery.view",
   "delivery.manage",
+  "receipt.view",
+  "receipt.create",
+  "receipt.cancel",
 ] as const;
 
 export type Permission = (typeof permissions)[number];
@@ -76,6 +79,8 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<SystemRoleCode, readonly Permissio
     "sale.view",
     "sale.create",
     "delivery.view",
+    "receipt.view",
+    "receipt.create",
   ],
   TECNICO: [
     "customer.view",

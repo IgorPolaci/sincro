@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BarChart3,
   Clock3,
+  FileText,
   MessageCircleMore,
   Package,
   Settings,
@@ -184,6 +185,7 @@ export default async function DashboardPage({
     const assistanceShortcuts = (
       [
         ["Nova O.S.", "/ordens-de-servico/nova", Wrench, "Inicie um novo atendimento"],
+        ["Novo recibo", "/recibos/novo", FileText, "Emitir recibo de venda"],
         ["Clientes", "/clientes", Users, "Base de clientes"],
         ["Produtos / Peças", "/produtos", Package, "Catálogo de peças e serviços"],
         ["Estoque", "/estoque", Warehouse, "Saldos e movimentações"],

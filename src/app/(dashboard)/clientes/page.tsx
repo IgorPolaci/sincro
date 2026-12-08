@@ -38,7 +38,7 @@ export default async function CustomersPage({
   const currentPage = Math.max(1, Number(page) || 1);
   let query = supabase
     .from("customers")
-    .select("id,name,document,phone,email,active", { count: "exact" })
+    .select("id,name,document,phone,email,active,customer_addresses(city,state,is_primary)", { count: "exact" })
     .eq("business_unit_id", current.id)
     .is("deleted_at", null)
     .order("name")
@@ -50,6 +50,28 @@ export default async function CustomersPage({
   }
 
   const { data, count } = await query;
+  const rows = ((data ?? []) as Array<{
+    id: string;
+    name: string;
+    document: string | null;
+    phone: string | null;
+    email: string | null;
+    active: boolean;
+    customer_addresses?: Array<{ city: string | null; state: string | null; is_primary: boolean }> | null;
+  }>).map((row) => {
+    const addresses = row.customer_addresses ?? [];
+    const primary = addresses.find((a) => a.is_primary) ?? addresses[0];
+    const location = primary ? [primary.city, primary.state].filter(Boolean).join(" / ") || null : null;
+    return {
+      id: row.id,
+      name: row.name,
+      document: row.document,
+      phone: row.phone,
+      email: row.email,
+      active: row.active,
+      location,
+    };
+  });
 
   return (
     <>
@@ -70,7 +92,7 @@ export default async function CustomersPage({
         <div className="p-4">
           <SearchBar placeholder="Nome, documento ou telefone" defaultValue={q} />
         </div>
-        <CustomerTable data={data ?? []} />
+        <CustomerTable data={rows} />
         <Pagination page={currentPage} total={count ?? 0} q={q} />
       </Card>
     </>
