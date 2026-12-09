@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
@@ -12,7 +13,7 @@ import {
 } from "@/features/ecommerce/management-forms";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { requireAccess } from "@/lib/access";
+import { hasAccess, requireAccess } from "@/lib/access";
 import { formatCurrency } from "@/lib/utils";
 
 type Option = { id: string; name: string; price_delta: number | string; active: boolean };
@@ -32,7 +33,7 @@ type ImageRow = {
   removed_at: string | null;
 };
 export default async function EcommerceProductPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireAccess("delivery.manage");
+  await requireAccess("ecommerce.manage", { unitType: "STORE_DELIVERY" });
   const { id } = await params;
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";
@@ -42,21 +43,26 @@ export default async function EcommerceProductPage({ params }: { params: Promise
     { data: organizationId },
     { data: suggestionProducts },
     { data: suggestions },
+    canViewInternalProduct,
   ] = await Promise.all([
     supabase
       .from("ecommerce_products")
       .select(
-        "*,products(name,sku,sale_price),ecommerce_product_images(id,storage_path,alt_text,is_primary,removed_at),ecommerce_option_groups(id,name,minimum_selections,maximum_selections,active,ecommerce_options(id,name,price_delta,active))",
+        "*,products!inner(id,name,sku,barcode,location,minimum_stock,unit,cost_price,sale_price,is_accessory,description,business_unit_id),ecommerce_product_images(id,storage_path,alt_text,is_primary,removed_at),ecommerce_option_groups(id,name,minimum_selections,maximum_selections,active,ecommerce_options(id,name,price_delta,active))",
       )
       .eq("id", id)
       .eq("business_unit_id", unitId)
+      .eq("products.business_unit_id", unitId)
+      .is("removed_at", null)
       .maybeSingle(),
     supabase.from("product_categories").select("id,name").eq("active", true).is("deleted_at", null).order("name"),
     supabase.rpc("current_organization_id"),
     supabase
       .from("ecommerce_products")
-      .select("id,display_name")
+      .select("id,display_name,products!inner(business_unit_id)")
       .eq("business_unit_id", unitId)
+      .eq("products.business_unit_id", unitId)
+      .is("removed_at", null)
       .neq("id", id)
       .order("display_name"),
     supabase
@@ -64,9 +70,22 @@ export default async function EcommerceProductPage({ params }: { params: Promise
       .select("suggested_ecommerce_product_id")
       .eq("ecommerce_product_id", id)
       .eq("active", true),
+    hasAccess("product.view"),
   ]);
   if (!listing || !organizationId) notFound();
-  const product = listing.products as unknown as { name: string; sku: string; sale_price: number | string };
+  const product = listing.products as unknown as {
+    id: string;
+    name: string;
+    sku: string;
+    barcode: string | null;
+    location: string | null;
+    minimum_stock: number | string;
+    unit: string;
+    cost_price: number | string;
+    sale_price: number | string;
+    is_accessory: boolean;
+    description: string | null;
+  };
   const groups = (listing.ecommerce_option_groups ?? []) as unknown as Group[];
   const images = (listing.ecommerce_product_images ?? []) as ImageRow[];
   return (
@@ -166,8 +185,48 @@ export default async function EcommerceProductPage({ params }: { params: Promise
             <EcommerceImageForm listingId={listing.id} organizationId={organizationId} businessUnitId={unitId} />
           </Card>
           <Card className="p-5">
-            <p className="text-muted text-sm">Preço do cadastro-base</p>
-            <p className="mt-1 text-xl font-bold">{formatCurrency(product.sale_price)}</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold">Cadastro interno</p>
+              {canViewInternalProduct && (
+                <Link href={`/produtos/${product.id}`} className="text-primary text-xs font-semibold hover:underline">
+                  Ver produto
+                </Link>
+              )}
+            </div>
+            <dl className="mt-3 space-y-2 text-sm">
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted">Preço de venda</dt>
+                <dd className="font-bold">{formatCurrency(product.sale_price)}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted">Preço de custo</dt>
+                <dd className="font-medium">{formatCurrency(product.cost_price)}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted">Código de barras</dt>
+                <dd className="font-medium">{product.barcode || "—"}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted">Localização</dt>
+                <dd className="font-medium">{product.location || "—"}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted">Estoque mínimo</dt>
+                <dd className="font-medium">
+                  {product.minimum_stock} {product.unit}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted">Classificação</dt>
+                <dd className="font-medium">{product.is_accessory ? "Acessório" : "Produto padrão"}</dd>
+              </div>
+            </dl>
+            {product.description && (
+              <div className="mt-3 border-t pt-3">
+                <p className="text-muted text-xs font-semibold uppercase">Descrição interna</p>
+                <p className="text-muted mt-1 text-xs whitespace-pre-line">{product.description}</p>
+              </div>
+            )}
             <p className="text-muted mt-3 text-xs">O preço online pode ser diferente sem alterar o PDV.</p>
           </Card>
         </aside>

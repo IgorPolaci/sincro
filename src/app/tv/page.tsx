@@ -33,7 +33,7 @@ export default async function TvModePage() {
     redirect("/dashboard");
   }
 
-  if (!(await can({ businessUnitId: current.id }, "service_order.view"))) {
+  if (!(await can({ businessUnitId: current.id }, "monitoring.view"))) {
     redirect("/dashboard?acesso=negado");
   }
 

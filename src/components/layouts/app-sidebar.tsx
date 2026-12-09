@@ -11,7 +11,6 @@ import {
   LayoutDashboard,
   Menu,
   Package,
-  Settings,
   ShieldCheck,
   ShoppingCart,
   SlidersHorizontal,
@@ -30,12 +29,12 @@ const shared = [
   ["/clientes", "Clientes", Users],
   ["/relatorios", "Relatórios", BarChart3],
   ["/auditoria", "Auditoria", ShieldCheck],
-  ["/configuracoes", "Configurações", Settings],
 ] as const;
 const assistance = [
   ["/produtos", "Peças e produtos", Package],
   ["/estoque", "Estoque de peças", Warehouse],
   ["/ordens-de-servico", "Ordens de serviço", Wrench],
+  ["/configuracoes/servicos", "Serviços e valores", Wrench],
   ["/vendas", "Venda no balcão", ShoppingCart],
   ["/recibos", "Recibos", FileText],
 ] as const;

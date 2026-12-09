@@ -6,10 +6,10 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { AppearanceForm, CategoryForm, StoreAssetUpload } from "@/features/ecommerce/management-forms";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { requireAccess } from "@/lib/access";
+import { hasAccess, requireAccess } from "@/lib/access";
 
 export default async function EcommercePage() {
-  await requireAccess("delivery.manage");
+  await requireAccess("ecommerce.manage", { unitType: "STORE_DELIVERY" });
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   if (current?.type !== "STORE_DELIVERY")
     return (
@@ -27,8 +27,14 @@ export default async function EcommercePage() {
     { data: organization },
     { count: openOrders },
     { data: organizationId },
+    canCreateProduct,
   ] = await Promise.all([
-    supabase.from("ecommerce_products").select("id,is_published").eq("business_unit_id", current.id),
+    supabase
+      .from("ecommerce_products")
+      .select("id,is_published,products!inner(business_unit_id)")
+      .eq("business_unit_id", current.id)
+      .eq("products.business_unit_id", current.id)
+      .is("removed_at", null),
     supabase
       .from("product_categories")
       .select("id,name,description")
@@ -49,6 +55,7 @@ export default async function EcommercePage() {
       .eq("business_unit_id", current.id)
       .in("status", ["NEW", "CONFIRMED", "PREPARING", "READY", "OUT_FOR_DELIVERY"]),
     supabase.rpc("current_organization_id"),
+    hasAccess("product.create"),
   ]);
   const published = listings?.filter((item) => item.is_published).length ?? 0;
   const unpublished = (listings?.length ?? 0) - published;
@@ -76,14 +83,24 @@ export default async function EcommercePage() {
       </section>
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
         <Card className="p-6">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="font-semibold">Catálogo online</h2>
               <p className="text-muted mt-1 text-sm">Configure textos, preços, fotos, promoções e complementos.</p>
             </div>
-            <Link href="/ecommerce/produtos" className="rounded-lg border px-4 py-2 text-sm font-semibold">
-              Gerenciar produtos
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              {canCreateProduct && (
+                <Link
+                  href="/ecommerce/produtos/novo?origem=painel"
+                  className="bg-primary rounded-lg px-4 py-2 text-sm font-semibold text-white"
+                >
+                  Cadastrar produto
+                </Link>
+              )}
+              <Link href="/ecommerce/produtos" className="rounded-lg border px-4 py-2 text-sm font-semibold">
+                Gerenciar produtos
+              </Link>
+            </div>
           </div>
           <div className="mt-6 grid gap-3 sm:grid-cols-3">
             {categories?.map((category) => (

@@ -1,12 +1,11 @@
-import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { ModulePlaceholder } from "@/components/shared/module-placeholder";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { hasAccess, requireAccess } from "@/lib/access";
+import { requireAccess, requireAdminAccess } from "@/lib/access";
 import { getRequiredPermissionForRoute } from "@/lib/route-access";
 
 const config: Record<string, { title: string; description: string; table: string; select: string }> = {
@@ -33,12 +32,6 @@ const config: Record<string, { title: string; description: string; table: string
     description: "Histórico imutável das ações relevantes.",
     table: "audit_logs",
     select: "id,action,entity,created_at",
-  },
-  usuarios: {
-    title: "Usuários",
-    description: "Acessos, papéis e permissões.",
-    table: "profiles",
-    select: "id,name,email,active,created_at",
   },
 };
 
@@ -67,38 +60,9 @@ export default async function GenericSection({ params }: { params: Promise<{ sec
       </ModulePlaceholder>
     );
   }
-  if (section === "configuracoes") {
-    await requireAccess("settings.manage");
-    const canManageCatalog = await hasAccess("service_catalog.manage");
-    const settingsCards: Array<[string, string, string]> = [
-      ["Usuários e permissões", "/configuracoes/usuarios", "Abrir configuração"],
-      ...(canManageCatalog
-        ? ([
-            [
-              "Serviços e valores",
-              "/configuracoes/servicos",
-              "Catálogo de serviços pré-definidos para O.S.",
-            ],
-          ] as Array<[string, string, string]>)
-        : []),
-      ["Lixeira", "/configuracoes/lixeira", "Abrir configuração"],
-      ["Importação", "/configuracoes/importacao", "Abrir configuração"],
-      ["Backups", "/configuracoes/backups", "Abrir configuração"],
-    ];
-    return (
-      <ModulePlaceholder title="Configurações" description="Administração, catálogo técnico, importação, lixeira e backups">
-        <div className="grid gap-4 md:grid-cols-3">
-          {settingsCards.map(([x, href, desc]) => (
-            <Link href={href} key={x}>
-              <Card className="p-5 transition hover:border-primary">
-                <h2 className="font-semibold">{x}</h2>
-                <p className="mt-2 text-sm text-muted">{desc}</p>
-              </Card>
-            </Link>
-          ))}
-        </div>
-      </ModulePlaceholder>
-    );
+  if (section === "usuarios" || section === "configuracoes") {
+    await requireAdminAccess();
+    redirect("/admin/usuarios");
   }
   const c = config[section];
   if (!c) notFound();

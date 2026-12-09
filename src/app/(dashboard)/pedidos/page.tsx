@@ -10,7 +10,7 @@ import { OrderHistory, type OrderHistoryFilters, type OrderHistoryRow } from "@/
 import { NewOrderNotifier } from "@/features/delivery/new-order-notifier";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { requireAccess } from "@/lib/access";
+import { hasAccess, requireAccess } from "@/lib/access";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 type OrderItem = {
@@ -70,7 +70,7 @@ type PageProps = {
 };
 
 export default async function OrdersPage({ searchParams }: PageProps) {
-  await requireAccess("delivery.view");
+  await requireAccess("delivery.view", { unitType: "STORE_DELIVERY" });
   const raw = await searchParams;
   const parsed = historySchema.safeParse({
     visualizacao: first(raw.visualizacao) ?? "funil",
@@ -85,7 +85,11 @@ export default async function OrdersPage({ searchParams }: PageProps) {
     : { visualizacao: "funil", q: "", status: "ALL", from: "", to: "", page: 1 };
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";
-  const { data: organization } = await supabase.from("organizations").select("catalog_slug").maybeSingle();
+  const [canManageOrders, canManageSettings, { data: organization }] = await Promise.all([
+    hasAccess("delivery.manage", { businessUnitId: current?.id }),
+    hasAccess("delivery_settings.manage", { businessUnitId: current?.id }),
+    supabase.from("organizations").select("catalog_slug").maybeSingle(),
+  ]);
   const slug = organization?.catalog_slug;
 
   return (
@@ -96,13 +100,15 @@ export default async function OrdersPage({ searchParams }: PageProps) {
         action={
           <div className="flex gap-2">
             {current?.type === "STORE_DELIVERY" && <NewOrderNotifier businessUnitId={unitId} />}
-            <Link
-              href="/delivery/configuracoes"
-              className="inline-flex h-10 items-center gap-2 rounded-lg border bg-white px-4 text-sm font-semibold"
-            >
-              <Settings className="h-4 w-4" />
-              Configurar
-            </Link>
+            {canManageSettings && (
+              <Link
+                href="/delivery/configuracoes"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border bg-white px-4 text-sm font-semibold"
+              >
+                <Settings className="h-4 w-4" />
+                Configurar
+              </Link>
+            )}
             {slug && (
               <Link
                 href={`/loja/${slug}`}
@@ -137,7 +143,7 @@ export default async function OrdersPage({ searchParams }: PageProps) {
           {filters.visualizacao === "historico" ? (
             <HistoryView unitId={unitId} filters={filters} />
           ) : (
-            <KanbanView unitId={unitId} />
+            <KanbanView unitId={unitId} canManageOrders={canManageOrders} />
           )}
         </>
       )}
@@ -145,7 +151,7 @@ export default async function OrdersPage({ searchParams }: PageProps) {
   );
 }
 
-async function KanbanView({ unitId }: { unitId: string }) {
+async function KanbanView({ unitId, canManageOrders }: { unitId: string; canManageOrders: boolean }) {
   const supabase = await createClient();
   const { data: orders } = await supabase
     .from("online_orders")
@@ -202,7 +208,7 @@ async function KanbanView({ unitId }: { unitId: string }) {
                     ))}
                   </ul>
                   {order.notes && <p className="mt-2 rounded bg-amber-50 p-2 text-xs">{order.notes}</p>}
-                  <OrderStatusForm orderId={order.id} status={order.status} />
+                  {canManageOrders && <OrderStatusForm orderId={order.id} status={order.status} />}
                 </Card>
               ))}
           </div>

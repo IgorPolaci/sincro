@@ -7,7 +7,7 @@ import { requireProfile } from "@/lib/auth";
 
 export const metadata = { title: "Editar usuário" };
 
-export default async function EditUserPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AdminEditUserPage({ params }: { params: Promise<{ id: string }> }) {
   await requireAdminAccess();
   const [{ id }, actor] = await Promise.all([params, requireProfile()]);
   const { user, units } = await getOrganizationUserById(id);
@@ -20,7 +20,9 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
     <>
       <PageHeader
         title={`Editar · ${user.name}`}
-        description="Ajuste dados cadastrais, perfil, ambientes permitidos e exceções de permissão."
+        description="Ajuste dados da conta, acesso global de administrador e permissões independentes por loja."
+        backHref="/admin/usuarios"
+        preferBackHref
       />
       <UserForm
         mode="edit"

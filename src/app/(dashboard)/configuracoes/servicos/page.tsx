@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 export const metadata = { title: "Serviços e valores" };
 
 export default async function ServiceCatalogPage() {
-  await requireAccess("service_catalog.manage");
+  await requireAccess("service_catalog.manage", { unitType: "TECHNICAL_ASSISTANCE" });
   const supabase = await createClient();
 
   const { data } = await supabase

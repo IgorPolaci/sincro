@@ -1,82 +1,341 @@
 import { z } from "zod";
+import {
+  PRODUCT_SLUG_MAX_LENGTH,
+  PRODUCT_SLUG_MIN_LENGTH,
+  isValidProductSlug,
+  normalizeProductSlug,
+  suggestProductSlug,
+} from "@/lib/slug";
 
-const optionalMoney = z
-  .union([z.coerce.number().min(0).max(999999999), z.literal("")])
-  .optional()
-  .transform((value) => (value === "" ? null : (value ?? null)));
-const optionalDateTime = z
-  .union([z.iso.datetime({ local: true }), z.literal("")])
-  .optional()
-  .transform((value) => value || null);
+export type FieldErrors = Record<string, string>;
+
+function emptyToUndefined(value: unknown): unknown {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === "string" && value.trim() === "") return undefined;
+  return value;
+}
+
+const optionalMoney = z.preprocess(
+  (value) => (value === null || value === undefined || value === "" ? null : value),
+  z
+    .union([
+      z.null(),
+      z.coerce
+        .number({ error: "Informe um valor numérico válido." })
+        .min(0, "O valor não pode ser negativo.")
+        .max(999999999, "Valor acima do limite permitido."),
+    ])
+    .transform((value) => (value === null ? null : value)),
+);
+
+const optionalPositiveQuantity = z.preprocess(
+  (value) => (value === null || value === undefined || value === "" ? null : value),
+  z
+    .union([
+      z.null(),
+      z.coerce
+        .number({ error: "Informe uma quantidade numérica válida." })
+        .positive("O limite por pedido deve ser maior que zero.")
+        .max(999999999, "Quantidade acima do limite permitido."),
+    ])
+    .transform((value) => (value === null ? null : value)),
+);
+
+const requiredMoney = (label: string) =>
+  z.preprocess(
+    (value) => (value === null || value === undefined || value === "" ? Number.NaN : value),
+    z.coerce
+      .number({ error: `Informe um valor numérico válido para ${label}.` })
+      .refine((n) => !Number.isNaN(n), `Informe ${label}.`)
+      .min(0, `${label.charAt(0).toUpperCase() + label.slice(1)} não pode ser negativo.`)
+      .max(999999999, `${label.charAt(0).toUpperCase() + label.slice(1)} acima do limite permitido.`),
+  );
+
+const optionalDateTime = z.preprocess(
+  (value) => (value === null || value === undefined ? "" : value),
+  z
+    .union([z.iso.datetime({ local: true, error: "Informe data e hora válidas." }), z.literal("")])
+    .optional()
+    .transform((value) => value || null),
+);
+
+function optionalTrimmedText(max: number, label: string) {
+  return z.preprocess(
+    (value) => (value === null || value === undefined ? "" : value),
+    z
+      .string({ error: `Informe um texto válido para ${label}.` })
+      .trim()
+      .max(max, `O campo ${label} deve ter no máximo ${max} caracteres.`)
+      .transform((value) => (value === "" ? null : value)),
+  );
+}
+
+const optionalUuid = z.preprocess(
+  (value) => (value === null || value === undefined ? "" : value),
+  z
+    .union([z.uuid("Selecione uma opção válida."), z.literal("")])
+    .optional()
+    .transform((value) => value || null),
+);
+
+function resolveProductSlug(options: {
+  rawSlug: string;
+  displayName?: string | null;
+  name?: string | null;
+  required: boolean;
+}): { ok: true; slug: string | null } | { ok: false; message: string } {
+  const trimmedRaw = options.rawSlug.trim();
+  if (trimmedRaw !== "") {
+    const normalized = normalizeProductSlug(trimmedRaw);
+    if (normalized.length > PRODUCT_SLUG_MAX_LENGTH) {
+      return {
+        ok: false,
+        message: `O endereço (slug) deve ter no máximo ${PRODUCT_SLUG_MAX_LENGTH} caracteres após normalização. Reduza o texto informado.`,
+      };
+    }
+    if (!isValidProductSlug(normalized)) {
+      return {
+        ok: false,
+        message:
+          "Endereço (slug) inválido: informe ao menos 2 letras ou números. Espaços e acentos são convertidos em hífens automaticamente.",
+      };
+    }
+    return { ok: true, slug: normalized };
+  }
+
+  const generated = suggestProductSlug(options.displayName, options.name);
+  if (isValidProductSlug(generated)) {
+    return { ok: true, slug: generated };
+  }
+
+  if (options.required) {
+    return {
+      ok: false,
+      message:
+        "Não foi possível gerar o endereço (slug) pelo nome. Informe ao menos 2 letras ou números no endereço.",
+    };
+  }
+
+  return { ok: true, slug: null };
+}
+
 export const ecommerceProductSchema = z
   .object({
-    listingId: z.uuid(),
-    displayName: z.string().trim().min(2).max(180),
-    slug: z
-      .string()
+    listingId: z.uuid("Produto da loja inválido."),
+    displayName: z
+      .string({ error: "Informe o nome exibido." })
       .trim()
-      .min(2)
-      .max(180)
-      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use somente letras minúsculas, números e hífens."),
-    categoryId: z
-      .union([z.uuid(), z.literal("")])
-      .optional()
-      .transform((value) => value || null),
-    shortDescription: z.string().trim().max(300).optional(),
-    description: z.string().trim().max(5000).optional(),
+      .min(2, "O nome exibido deve ter pelo menos 2 caracteres.")
+      .max(180, "O nome exibido deve ter no máximo 180 caracteres."),
+    slug: z.preprocess((v) => (v === null || v === undefined ? "" : String(v)), z.string()),
+    categoryId: optionalUuid,
+    shortDescription: optionalTrimmedText(300, "descrição curta"),
+    description: optionalTrimmedText(5000, "descrição completa"),
     onlinePrice: optionalMoney,
     promotionalPrice: optionalMoney,
     promotionStartsAt: optionalDateTime,
     promotionEndsAt: optionalDateTime,
-    maxPerOrder: optionalMoney,
-    sortOrder: z.coerce.number().int().min(-9999).max(9999),
-    seoTitle: z.string().trim().max(70).optional(),
-    seoDescription: z.string().trim().max(170).optional(),
+    maxPerOrder: optionalPositiveQuantity,
+    sortOrder: z.coerce
+      .number({ error: "Informe um número inteiro para a ordem de exibição." })
+      .int("A ordem de exibição deve ser um número inteiro.")
+      .min(-9999, "Ordem mínima é -9999.")
+      .max(9999, "Ordem máxima é 9999."),
+    seoTitle: optionalTrimmedText(70, "título SEO"),
+    seoDescription: optionalTrimmedText(170, "descrição SEO"),
     isPublished: z.boolean(),
     isFeatured: z.boolean(),
     availableForDelivery: z.boolean(),
     availableForPickup: z.boolean(),
   })
   .superRefine((value, context) => {
-    if (value.onlinePrice !== null && value.promotionalPrice !== null && value.promotionalPrice > value.onlinePrice)
-      context.addIssue({ code: "custom", message: "O preço promocional não pode superar o preço online." });
-    if (value.promotionStartsAt && value.promotionEndsAt && value.promotionStartsAt >= value.promotionEndsAt)
-      context.addIssue({ code: "custom", message: "O término da promoção deve ser posterior ao início." });
+    const slugResult = resolveProductSlug({
+      rawSlug: value.slug,
+      displayName: value.displayName,
+      required: true,
+    });
+    if (!slugResult.ok) {
+      context.addIssue({ code: "custom", path: ["slug"], message: slugResult.message });
+    }
+    if (value.onlinePrice !== null && value.promotionalPrice !== null && value.promotionalPrice > value.onlinePrice) {
+      context.addIssue({
+        code: "custom",
+        path: ["promotionalPrice"],
+        message: "O preço promocional não pode superar o preço online.",
+      });
+    }
+    if (value.promotionStartsAt && value.promotionEndsAt && value.promotionStartsAt >= value.promotionEndsAt) {
+      context.addIssue({
+        code: "custom",
+        path: ["promotionEndsAt"],
+        message: "O término da promoção deve ser posterior ao início.",
+      });
+    }
+  })
+  .transform((value) => {
+    const slugResult = resolveProductSlug({
+      rawSlug: value.slug,
+      displayName: value.displayName,
+      required: true,
+    });
+    return {
+      ...value,
+      slug: slugResult.ok && slugResult.slug ? slugResult.slug : normalizeProductSlug(value.slug),
+    };
   });
 
 export const createEcommerceProductSchema = z
   .object({
-    name: z.string().trim().min(3).max(180),
-    sku: z.string().trim().min(1).max(60),
-    slug: z
-      .string()
+    name: z
+      .string({ error: "Informe o nome do produto." })
       .trim()
-      .min(2)
-      .max(180)
-      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use somente letras minúsculas, números e hífens."),
-    displayName: z.string().trim().min(3).max(180),
-    description: z.string().trim().max(5000).optional(),
-    shortDescription: z.string().trim().max(300).optional(),
-    categoryId: z
-      .union([z.uuid(), z.literal("")])
-      .optional()
-      .transform((value) => value || null),
-    costPrice: z.coerce.number().min(0).max(999999999),
-    salePrice: z.coerce.number().min(0).max(999999999),
-    onlinePrice: z.coerce.number().min(0).max(999999999),
+      .min(3, "O nome do produto deve ter pelo menos 3 caracteres.")
+      .max(180, "O nome do produto deve ter no máximo 180 caracteres."),
+    sku: z
+      .string({ error: "Informe o SKU." })
+      .trim()
+      .min(1, "Informe o SKU do produto.")
+      .max(60, "O SKU deve ter no máximo 60 caracteres."),
+    barcode: optionalTrimmedText(80, "código de barras"),
+    location: optionalTrimmedText(80, "localização"),
+    isAccessory: z.boolean().optional().default(false),
+    internalDescription: optionalTrimmedText(2000, "descrição interna"),
+    costPrice: requiredMoney("preço de custo"),
+    salePrice: requiredMoney("preço de venda"),
+    minimumStock: requiredMoney("estoque mínimo"),
+    unit: z
+      .string({ error: "Informe a unidade." })
+      .trim()
+      .min(1, "Informe a unidade (ex.: UN).")
+      .max(10, "A unidade deve ter no máximo 10 caracteres."),
+    clientRequestId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+    isPublished: z.boolean().optional().default(false),
+    isFeatured: z.boolean().optional().default(false),
+    displayName: optionalTrimmedText(180, "nome comercial"),
+    slug: z.preprocess((v) => (v === null || v === undefined ? "" : String(v)), z.string()),
+    categoryId: optionalUuid,
+    onlinePrice: optionalMoney,
     promotionalPrice: optionalMoney,
-    minimumStock: z.coerce.number().min(0).max(999999999),
-    unit: z.string().trim().min(1).max(10),
-    maxPerOrder: optionalMoney,
-    seoTitle: z.string().trim().max(70).optional(),
-    seoDescription: z.string().trim().max(170).optional(),
-    isPublished: z.boolean(),
-    isFeatured: z.boolean(),
+    maxPerOrder: optionalPositiveQuantity,
+    shortDescription: optionalTrimmedText(300, "descrição curta"),
+    description: optionalTrimmedText(5000, "descrição pública"),
+    seoTitle: optionalTrimmedText(70, "título SEO"),
+    seoDescription: optionalTrimmedText(170, "descrição SEO"),
   })
   .superRefine((value, context) => {
-    if (value.promotionalPrice !== null && value.promotionalPrice > value.onlinePrice)
-      context.addIssue({ code: "custom", message: "O preço promocional não pode superar o preço online." });
+    if (value.displayName !== null && value.displayName.length < 2) {
+      context.addIssue({
+        code: "custom",
+        path: ["displayName"],
+        message: "O nome comercial deve ter pelo menos 2 caracteres.",
+      });
+    }
+
+    if (value.isPublished && (!value.displayName || value.displayName.length < 2)) {
+      context.addIssue({
+        code: "custom",
+        path: ["displayName"],
+        message: "Informe o nome comercial (mínimo 2 caracteres) para publicar no site.",
+      });
+    }
+
+    if (value.isPublished && value.onlinePrice === null) {
+      context.addIssue({
+        code: "custom",
+        path: ["onlinePrice"],
+        message: "Informe o preço online para publicar o produto no site.",
+      });
+    }
+
+    const slugResult = resolveProductSlug({
+      rawSlug: value.slug,
+      displayName: value.displayName,
+      name: value.name,
+      required: value.isPublished,
+    });
+    if (!slugResult.ok) {
+      context.addIssue({
+        code: "custom",
+        path: ["slug"],
+        message: slugResult.message,
+      });
+    }
+
+    const referencePrice = value.onlinePrice ?? value.salePrice;
+    if (value.promotionalPrice !== null && value.promotionalPrice > referencePrice) {
+      context.addIssue({
+        code: "custom",
+        path: ["promotionalPrice"],
+        message:
+          value.onlinePrice !== null
+            ? "O preço promocional não pode superar o preço online."
+            : "O preço promocional não pode superar o preço de venda.",
+      });
+    }
+  })
+  .transform((value) => {
+    const hasExplicitSlug = value.slug.trim() !== "";
+    const slugResult = resolveProductSlug({
+      rawSlug: value.slug,
+      displayName: value.displayName,
+      name: value.name,
+      required: value.isPublished,
+    });
+    return {
+      ...value,
+      hasExplicitSlug,
+      slug: slugResult.ok ? slugResult.slug : null,
+    };
   });
+
+export type CreateEcommerceProductParsed = z.output<typeof createEcommerceProductSchema>;
+
+/**
+ * Indica se a requisição tenta publicar ou configurar campos exclusivos da vitrine online.
+ * Usado para exigir a permissão `delivery.manage` no servidor.
+ */
+export function hasStorefrontConfiguration(value: {
+  isPublished: boolean;
+  isFeatured: boolean;
+  displayName: string | null;
+  hasExplicitSlug?: boolean;
+  slug: string | null;
+  categoryId: string | null;
+  onlinePrice: number | null;
+  promotionalPrice: number | null;
+  maxPerOrder: number | null;
+  shortDescription: string | null;
+  description: string | null;
+  seoTitle: string | null;
+  seoDescription: string | null;
+}): boolean {
+  return Boolean(
+    value.isPublished ||
+      value.isFeatured ||
+      value.displayName ||
+      (value.hasExplicitSlug ?? Boolean(value.slug)) ||
+      value.categoryId ||
+      value.onlinePrice !== null ||
+      value.promotionalPrice !== null ||
+      value.maxPerOrder !== null ||
+      value.shortDescription ||
+      value.description ||
+      value.seoTitle ||
+      value.seoDescription,
+  );
+}
+
+export function extractZodFieldErrors(error: z.ZodError): { error: string; fieldErrors: FieldErrors } {
+  const fieldErrors: FieldErrors = {};
+  for (const issue of error.issues) {
+    const key = typeof issue.path[0] === "string" ? issue.path[0] : "_form";
+    if (!fieldErrors[key]) {
+      fieldErrors[key] = issue.message;
+    }
+  }
+  const firstMessage = error.issues[0]?.message ?? "Revise os campos destacados.";
+  return { error: firstMessage, fieldErrors };
+}
 
 export const ecommerceCategorySchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -126,3 +385,5 @@ export const storeAssetSchema = z.object({
 export const ecommerceSuggestionSchema = z
   .object({ listingId: z.uuid(), suggestedListingId: z.uuid(), active: z.boolean() })
   .refine((value) => value.listingId !== value.suggestedListingId, { message: "Selecione outro produto." });
+
+export { PRODUCT_SLUG_MIN_LENGTH, PRODUCT_SLUG_MAX_LENGTH };

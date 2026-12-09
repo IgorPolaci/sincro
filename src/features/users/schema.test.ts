@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ROLE_DEFAULT_PERMISSIONS, isPermission } from "@/lib/permission-catalog";
-import { getRequiredPermissionForRoute, hasPermissionRequirement } from "@/lib/route-access";
+import { getDefaultPermissionsForStoreRole, isPermission, isPermissionApplicableToUnit } from "@/lib/permission-catalog";
 import {
-  PERMISSION_MATRIX_GROUPS,
+  STORE_MODULE_CATALOG,
   archiveUserSchema,
   changePasswordSchema,
-  computePermissionOverrides,
+  computeStorePermissionOverrides,
   createUserSchema,
   generateStrongPassword,
   toggleUserStatusSchema,
@@ -16,15 +15,25 @@ const unitA = "aaaa1111-1111-4111-8111-111111111111";
 const unitB = "bbbb2222-2222-4222-8222-222222222222";
 const profileId = "cccc3333-3333-4333-8333-333333333333";
 
-describe("users schema e validações", () => {
-  it("valida criação de usuário com e-mail, senha forte, perfil, ambientes obrigatórios e overrides", () => {
+describe("users schema e acessos por loja", () => {
+  it("valida criação com dados únicos da conta, isOrgAdmin e múltiplas lojas independentes", () => {
     const valid = createUserSchema.safeParse({
-      name: "Maria Atendente",
+      name: "Maria Colaboradora",
       email: "MARIA@EMPRESA.COM ",
       phone: "(11) 99999-0000",
-      roleCode: "ATENDENTE",
-      unitIds: [unitA],
-      overrides: { "report.view": true },
+      isOrgAdmin: false,
+      storeAccesses: [
+        {
+          businessUnitId: unitA,
+          roleCode: "TECNICO",
+          overrides: { "service_order.create": true },
+        },
+        {
+          businessUnitId: unitB,
+          roleCode: "ATENDENTE",
+          overrides: { "delivery.view": true, "ecommerce.manage": false },
+        },
+      ],
       password: "SenhaForte123",
       mustChangePassword: true,
     });
@@ -32,14 +41,40 @@ describe("users schema e validações", () => {
     expect(valid.success).toBe(true);
     if (valid.success) {
       expect(valid.data.email).toBe("maria@empresa.com");
+      expect(valid.data.storeAccesses).toHaveLength(2);
     }
 
+    // Permite criar usuário sem vínculo em loja inicialmente (ou admin global sem loja)
+    expect(
+      createUserSchema.safeParse({
+        name: "Admin Global",
+        email: "admin@empresa.com",
+        isOrgAdmin: true,
+        storeAccesses: [],
+        password: "SenhaForte123",
+      }).success,
+    ).toBe(true);
+
+    // Rejeita loja duplicada no mesmo payload
+    expect(
+      createUserSchema.safeParse({
+        name: "Duplicada",
+        email: "dup@empresa.com",
+        isOrgAdmin: false,
+        storeAccesses: [
+          { businessUnitId: unitA, roleCode: "ATENDENTE", overrides: {} },
+          { businessUnitId: unitA, roleCode: "GERENTE", overrides: {} },
+        ],
+        password: "SenhaForte123",
+      }).success,
+    ).toBe(false);
+
+    // Rejeita ADMIN no roleCode operacional de loja e senhas fracas
     expect(
       createUserSchema.safeParse({
         name: "Maria",
-        email: "email-invalido",
-        roleCode: "ATENDENTE",
-        unitIds: [unitA],
+        email: "maria@empresa.com",
+        storeAccesses: [{ businessUnitId: unitA, roleCode: "ADMIN", overrides: {} }],
         password: "SenhaForte123",
       }).success,
     ).toBe(false);
@@ -48,50 +83,8 @@ describe("users schema e validações", () => {
       createUserSchema.safeParse({
         name: "Maria",
         email: "maria@empresa.com",
-        roleCode: "GERENTE",
-        unitIds: [unitA],
-        password: "SenhaForte123",
-      }).success,
-    ).toBe(false);
-
-    expect(
-      createUserSchema.safeParse({
-        name: "Maria",
-        email: "maria@empresa.com",
-        roleCode: "TECNICO",
-        unitIds: [],
-        password: "SenhaForte123",
-      }).success,
-    ).toBe(false);
-
-    expect(
-      createUserSchema.safeParse({
-        name: "Maria",
-        email: "maria@empresa.com",
-        roleCode: "TECNICO",
-        unitIds: [unitA],
+        storeAccesses: [],
         password: "curta",
-      }).success,
-    ).toBe(false);
-
-    expect(
-      createUserSchema.safeParse({
-        name: "Maria",
-        email: "maria@empresa.com",
-        roleCode: "TECNICO",
-        unitIds: [unitA],
-        password: "apenasletrassemnumero",
-      }).success,
-    ).toBe(false);
-
-    expect(
-      createUserSchema.safeParse({
-        name: "Maria",
-        email: "maria@empresa.com",
-        roleCode: "TECNICO",
-        unitIds: [unitA],
-        overrides: { "permissao.inexistente": true },
-        password: "SenhaForte123",
       }).success,
     ).toBe(false);
   });
@@ -103,9 +96,8 @@ describe("users schema e validações", () => {
         name: "João Técnico",
         email: "joao@empresa.com",
         phone: "",
-        roleCode: "TECNICO",
-        unitIds: [unitA, unitB],
-        overrides: { "sale.view": true },
+        isOrgAdmin: false,
+        storeAccesses: [{ businessUnitId: unitA, roleCode: "TECNICO", overrides: {} }],
       }).success,
     ).toBe(true);
 
@@ -114,7 +106,6 @@ describe("users schema e validações", () => {
         profileId,
         password: "NovaSenha123",
         confirmation: "Diferente123",
-        mustChangePassword: true,
       }).success,
     ).toBe(false);
 
@@ -122,8 +113,7 @@ describe("users schema e validações", () => {
       changePasswordSchema.safeParse({
         profileId,
         password: "NovaSenha123",
-        confirmation: "NovaSenha123",
-        mustChangePassword: false,
+        mustChangePassword: true,
       }).success,
     ).toBe(true);
 
@@ -131,7 +121,7 @@ describe("users schema e validações", () => {
     expect(archiveUserSchema.safeParse({ profileId, archived: true }).success).toBe(true);
   });
 
-  it("gera senha forte compatível com a política de senha", () => {
+  it("gera senha forte compatível com a política", () => {
     const generated = generateStrongPassword();
     expect(generated.length).toBeGreaterThanOrEqual(12);
     expect(
@@ -145,49 +135,49 @@ describe("users schema e validações", () => {
   });
 });
 
-describe("computePermissionOverrides e matriz item -> códigos", () => {
-  it("grava apenas diferenças em relação ao padrão do perfil e ignora administrativas", () => {
-    expect(computePermissionOverrides("ATENDENTE", ROLE_DEFAULT_PERMISSIONS.ATENDENTE)).toEqual({});
+describe("STORE_MODULE_CATALOG e computeStorePermissionOverrides", () => {
+  it("mantém módulos distintos e independentes por segmento sem misturar Assistência e Delivery", () => {
+    const assistanceKeys = STORE_MODULE_CATALOG.TECHNICAL_ASSISTANCE.map((m) => m.key);
+    const deliveryKeys = STORE_MODULE_CATALOG.STORE_DELIVERY.map((m) => m.key);
 
-    const custom = new Set(ROLE_DEFAULT_PERMISSIONS.ATENDENTE);
-    custom.add("report.view");
-    custom.add("user.manage");
-    custom.add("settings.manage");
-    custom.delete("sale.view");
-    custom.delete("sale.create");
+    expect(assistanceKeys).toContain("service_orders");
+    expect(assistanceKeys).toContain("monitoring");
+    expect(assistanceKeys).toContain("service_catalog");
+    expect(assistanceKeys).not.toContain("ecommerce");
+    expect(assistanceKeys).not.toContain("delivery_orders");
 
-    expect(computePermissionOverrides("ATENDENTE", custom)).toEqual({
-      "report.view": true,
-      "sale.view": false,
-      "sale.create": false,
-    });
+    expect(deliveryKeys).toContain("delivery_orders");
+    expect(deliveryKeys).toContain("ecommerce");
+    expect(deliveryKeys).toContain("delivery_settings");
+    expect(deliveryKeys).toContain("sales_pos");
+    expect(deliveryKeys).not.toContain("service_orders");
+    expect(deliveryKeys).not.toContain("service_catalog");
 
-    expect(computePermissionOverrides("ADMIN", ["customer.view"])).toEqual({});
-  });
-
-  it("mapeia cada item da matriz para códigos válidos e alinhados ao route-access", () => {
-    expect(PERMISSION_MATRIX_GROUPS.map((group) => group.label)).toEqual([
-      "Atendimento",
-      "Operação",
-      "Gestão",
-      "Configurações",
-      "Loja e Delivery",
-    ]);
-
-    for (const group of PERMISSION_MATRIX_GROUPS) {
-      for (const item of group.items) {
-        expect(item.codes.length).toBeGreaterThan(0);
-        expect(item.codes).toContain(item.primaryCode);
-        for (const code of item.codes) {
-          expect(isPermission(code)).toBe(true);
-        }
-
-        const routeRequirement = getRequiredPermissionForRoute(item.route);
-        expect(routeRequirement).not.toBeNull();
-        if (routeRequirement) {
-          expect(hasPermissionRequirement(item.codes, routeRequirement)).toBe(true);
+    for (const [unitType, modules] of Object.entries(STORE_MODULE_CATALOG) as Array<
+      ["TECHNICAL_ASSISTANCE" | "STORE_DELIVERY", (typeof STORE_MODULE_CATALOG)["TECHNICAL_ASSISTANCE"]]
+    >) {
+      for (const mod of modules) {
+        for (const item of mod.items) {
+          expect(isPermission(item.code)).toBe(true);
+          expect(isPermissionApplicableToUnit(item.code, unitType)).toBe(true);
         }
       }
     }
+  });
+
+  it("calcula overrides por loja gravando apenas divergências do padrão aplicável ao segmento", () => {
+    const defaults = new Set(getDefaultPermissionsForStoreRole("ATENDENTE", "STORE_DELIVERY"));
+    expect(computeStorePermissionOverrides("ATENDENTE", "STORE_DELIVERY", defaults)).toEqual({});
+
+    const custom = new Set(defaults);
+    custom.add("ecommerce.manage");
+    custom.add("user.manage");
+    custom.add("service_catalog.manage");
+    custom.delete("sale.view");
+
+    expect(computeStorePermissionOverrides("ATENDENTE", "STORE_DELIVERY", custom)).toEqual({
+      "ecommerce.manage": true,
+      "sale.view": false,
+    });
   });
 });

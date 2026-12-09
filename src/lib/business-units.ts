@@ -21,13 +21,15 @@ export const getBusinessUnitContext = cache(async () => {
 
   const units = (data ?? []) as BusinessUnit[];
   const selectedId = (await cookies()).get("sincro_business_unit")?.value;
-  const selected = units.find((unit) => unit.id === selectedId) ?? null;
-  const current = selected ?? units[0] ?? null;
+  const selected = selectedId ? (units.find((unit) => unit.id === selectedId) ?? null) : null;
+  const hadRevokedSelection = Boolean(selectedId && !selected);
+  const current = selected ?? (units.length === 1 && !hadRevokedSelection ? units[0] : null);
 
   return {
     units,
     current,
-    hasSelection: Boolean(selected) || units.length === 1,
+    hasSelection: Boolean(current),
+    hadRevokedSelection,
     canSwitchUnit: units.length > 1,
   };
 });

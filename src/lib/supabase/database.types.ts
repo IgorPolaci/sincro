@@ -1443,6 +1443,8 @@ export type Database = {
           promotion_starts_at: string | null
           promotional_price: number | null
           published_at: string | null
+          removal_reason: string | null
+          removed_at: string | null
           seo_description: string | null
           seo_title: string | null
           short_description: string | null
@@ -1470,6 +1472,8 @@ export type Database = {
           promotion_starts_at?: string | null
           promotional_price?: number | null
           published_at?: string | null
+          removal_reason?: string | null
+          removed_at?: string | null
           seo_description?: string | null
           seo_title?: string | null
           short_description?: string | null
@@ -1496,6 +1500,8 @@ export type Database = {
           promotion_starts_at?: string | null
           promotional_price?: number | null
           published_at?: string | null
+          removal_reason?: string | null
+          removed_at?: string | null
           seo_description?: string | null
           seo_title?: string | null
           short_description?: string | null
@@ -2492,6 +2498,7 @@ export type Database = {
           brand_id: string | null
           business_unit_id: string
           category_id: string | null
+          client_request_id: string | null
           cost_price: number
           created_at: string
           created_by: string | null
@@ -2519,6 +2526,7 @@ export type Database = {
           brand_id?: string | null
           business_unit_id: string
           category_id?: string | null
+          client_request_id?: string | null
           cost_price?: number
           created_at?: string
           created_by?: string | null
@@ -2545,6 +2553,7 @@ export type Database = {
           brand_id?: string | null
           business_unit_id?: string
           category_id?: string | null
+          client_request_id?: string | null
           cost_price?: number
           created_at?: string
           created_by?: string | null
@@ -2631,22 +2640,74 @@ export type Database = {
           },
         ]
       }
+      profile_business_unit_permission_overrides: {
+        Row: {
+          business_unit_id: string
+          created_at: string
+          granted: boolean
+          permission_id: string
+          profile_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_unit_id: string
+          created_at?: string
+          granted: boolean
+          permission_id: string
+          profile_id: string
+          updated_at?: string
+        }
+        Update: {
+          business_unit_id?: string
+          created_at?: string
+          granted?: boolean
+          permission_id?: string
+          profile_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_business_unit_permission_overrides_permission_id_fkey"
+            columns: ["permission_id"]
+            isOneToOne: false
+            referencedRelation: "permissions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_business_unit_permission_overrides_profile_id_busine_fkey"
+            columns: ["profile_id", "business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "profile_business_units"
+            referencedColumns: ["profile_id", "business_unit_id"]
+          },
+        ]
+      }
       profile_business_units: {
         Row: {
           business_unit_id: string
           created_at: string
           profile_id: string
+          role_id: string | null
+          updated_at: string
+          updated_by: string | null
         }
         ComputedFields: never
         Insert: {
           business_unit_id: string
           created_at?: string
           profile_id: string
+          role_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
         }
         Update: {
           business_unit_id?: string
           created_at?: string
           profile_id?: string
+          role_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
         }
         Relationships: [
           {
@@ -2661,6 +2722,13 @@ export type Database = {
             columns: ["profile_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_business_units_role_id_fkey"
+            columns: ["role_id"]
+            isOneToOne: false
+            referencedRelation: "roles"
             referencedColumns: ["id"]
           },
         ]
@@ -4985,6 +5053,18 @@ export type Database = {
         }
         Returns: string
       }
+      admin_create_profile_v2: {
+        Args: {
+          p_auth_user_id: string
+          p_email: string
+          p_is_org_admin: boolean
+          p_must_change?: boolean
+          p_name: string
+          p_phone: string
+          p_store_accesses?: Json
+        }
+        Returns: string
+      }
       admin_mark_password_reset: {
         Args: { p_must_change?: boolean; p_profile_id: string }
         Returns: undefined
@@ -5008,8 +5088,18 @@ export type Database = {
         Args: { p_email: string; p_profile_id: string }
         Returns: undefined
       }
+      admin_update_profile_v2: {
+        Args: {
+          p_is_org_admin: boolean
+          p_name: string
+          p_phone: string
+          p_profile_id: string
+          p_store_accesses?: Json
+        }
+        Returns: undefined
+      }
       archive_service_catalog_item: {
-        Args: { p_id: string }
+        Args: { p_business_unit_id?: string; p_id: string }
         Returns: undefined
       }
       bill_service_order: {
@@ -5246,14 +5336,24 @@ export type Database = {
       get_public_service_order: { Args: { p_token: string }; Returns: Json }
       get_public_store_status: { Args: { p_slug: string }; Returns: Json }
       get_public_store_suggestions: { Args: { p_slug: string }; Returns: Json }
-      has_permission: { Args: { requested: string }; Returns: boolean }
+      has_permission:
+        | { Args: { requested: string }; Returns: boolean }
+        | { Args: { p_business_unit_id: string; requested: string }; Returns: boolean }
       health_check: { Args: Record<PropertyKey, never>; Returns: boolean }
       import_customers_batch: {
         Args: { p_business_unit_id?: string; p_rows: Json }
         Returns: Json
       }
       is_org_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
-      my_permissions: { Args: Record<PropertyKey, never>; Returns: string[] }
+      is_permission_applicable_to_unit: {
+        Args: {
+          p_code: string
+          p_unit_type: Database["public"]["Enums"]["business_unit_type"]
+        }
+        Returns: boolean
+      }
+      my_permissions: { Args: { p_business_unit_id?: string | null }; Returns: string[] }
+      normalize_product_slug: { Args: { p_value: string }; Returns: string }
       open_cash_session: {
         Args: {
           p_business_unit_id: string
@@ -5559,6 +5659,7 @@ export type Database = {
       upsert_service_catalog_item: {
         Args: {
           p_active?: boolean
+          p_business_unit_id?: string
           p_description?: string
           p_estimated_minutes?: number
           p_id?: string

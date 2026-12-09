@@ -2,329 +2,370 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
-import { Archive, KeyRound, Pencil, Power, RotateCcw, Search, ShieldAlert } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { useMemo, useState, useTransition } from "react";
+import {
+  Archive,
+  ArchiveRestore,
+  Building2,
+  Pencil,
+  Power,
+  Search,
+  ShieldCheck,
+  Store,
+  UserCheck,
+  UserX,
+} from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { EmptyState } from "@/components/shared/empty-state";
-import { Input } from "@/components/ui/input";
-import type { BusinessUnit } from "@/lib/business-units";
-import { ROLE_LABELS, SYSTEM_ROLE_CODES } from "@/lib/permission-catalog";
+import { OPERATIONAL_ROLE_LABELS } from "@/lib/permission-catalog";
 import { formatDate } from "@/lib/utils";
 import { archiveUserAction, setUserActiveAction } from "./actions";
-import { PasswordDialog } from "./password-dialog";
-import type { OrganizationUserSummary } from "./queries";
+import type { BusinessUnitOption, OrganizationUser } from "./queries";
 
-type UsersTableProps = {
-  users: OrganizationUserSummary[];
-  units: BusinessUnit[];
+type StatusFilter = "ALL" | "ACTIVE" | "INACTIVE" | "ARCHIVED";
+
+export function UsersTable({
+  users,
+  units,
+  currentProfileId,
+  initialBanner,
+}: {
+  users: OrganizationUser[];
+  units: BusinessUnitOption[];
   currentProfileId: string;
   initialBanner?: string;
-};
-
-type TabMode = "regular" | "archived";
-type StatusFilter = "ALL" | "ACTIVE" | "INACTIVE";
-
-export function UsersTable({ users, units, currentProfileId, initialBanner }: UsersTableProps) {
+}) {
   const router = useRouter();
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
-  const [tab, setTab] = useState<TabMode>("regular");
-  const [passwordTarget, setPasswordTarget] = useState<{ id: string; name: string } | null>(null);
-  const [archiveTarget, setArchiveTarget] = useState<{ id: string; name: string } | null>(null);
-  const [feedback, setFeedback] = useState<{ type: "error" | "success"; message: string } | null>(
+  const [storeFilter, setStoreFilter] = useState<string>("ALL");
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(
     initialBanner ? { type: "success", message: initialBanner } : null,
   );
+  const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  useEffect(() => {
-    if (!archiveTarget) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setArchiveTarget(null);
-      }
-    }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [archiveTarget]);
-
-  const unitNameById = useMemo(() => new Map(units.map((unit) => [unit.id, unit.name])), [units]);
-
-  const regularCount = useMemo(() => users.filter((u) => !u.deletedAt).length, [users]);
-  const archivedCount = useMemo(() => users.filter((u) => Boolean(u.deletedAt)).length, [users]);
-
   const filteredUsers = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const query = search.trim().toLowerCase();
     return users.filter((user) => {
-      const isArchived = Boolean(user.deletedAt);
-      if (tab === "archived" && !isArchived) return false;
-      if (tab === "regular" && isArchived) return false;
+      if (statusFilter === "ARCHIVED" && !user.deletedAt) return false;
+      if (statusFilter === "ACTIVE" && (user.deletedAt !== null || !user.active)) return false;
+      if (statusFilter === "INACTIVE" && (user.deletedAt !== null || user.active)) return false;
+      if (statusFilter === "ALL" && user.deletedAt !== null) return false;
 
-      if (tab === "regular") {
-        if (statusFilter === "ACTIVE" && !user.active) return false;
-        if (statusFilter === "INACTIVE" && user.active) return false;
+      if (storeFilter === "NONE" && user.storeAccesses.length > 0) return false;
+      if (
+        storeFilter !== "ALL" &&
+        storeFilter !== "NONE" &&
+        !user.storeAccesses.some((access) => access.businessUnitId === storeFilter)
+      ) {
+        return false;
       }
 
-      if (roleFilter !== "ALL" && user.roleCode !== roleFilter) return false;
-
-      if (term) {
-        const matchesName = user.name.toLowerCase().includes(term);
-        const matchesEmail = user.email.toLowerCase().includes(term);
-        if (!matchesName && !matchesEmail) return false;
-      }
-
-      return true;
+      if (!query) return true;
+      return (
+        user.name.toLowerCase().includes(query) ||
+        user.email.toLowerCase().includes(query) ||
+        user.phone.toLowerCase().includes(query) ||
+        user.storeAccesses.some((access) => access.businessUnitName.toLowerCase().includes(query))
+      );
     });
-  }, [users, tab, statusFilter, roleFilter, search]);
+  }, [users, search, statusFilter, storeFilter]);
 
-  function formatUnitsLabel(user: OrganizationUserSummary): string {
-    if (user.hasAllUnits || user.unitIds.length >= units.length) {
-      return "Todos os ambientes";
+  function handleToggleActive(user: OrganizationUser) {
+    const nextActive = !user.active;
+    const confirmation = nextActive
+      ? `Deseja reativar a conta inteira de ${user.name} na organização?`
+      : `Deseja inativar a conta inteira de ${user.name}? Isso bloqueia o login em todas as lojas. Para remover apenas uma loja, use Editar acessos.`;
+
+    if (!window.confirm(confirmation)) {
+      return;
     }
-    return user.unitIds.map((id) => unitNameById.get(id) ?? "Ambiente").join(", ");
-  }
 
-  function handleToggleActive(user: OrganizationUserSummary) {
+    setPendingUserId(user.id);
     setFeedback(null);
     startTransition(async () => {
-      const result = await setUserActiveAction(user.id, !user.active);
+      const result = await setUserActiveAction(user.id, nextActive);
+      setPendingUserId(null);
       if (!result.ok) {
         setFeedback({ type: "error", message: result.error });
         return;
       }
       setFeedback({
         type: "success",
-        message: user.active ? `${user.name} foi inativado.` : `${user.name} foi reativado.`,
+        message: nextActive
+          ? `${user.name} foi reativado na organização.`
+          : `${user.name} foi inativado na organização e teve o login bloqueado.`,
       });
       router.refresh();
     });
   }
 
-  function handleConfirmArchive() {
-    if (!archiveTarget) return;
-    const target = archiveTarget;
+  function handleArchive(user: OrganizationUser) {
+    const archiving = user.deletedAt === null;
+    const confirmation = archiving
+      ? `Arquivar a conta de ${user.name} bloqueia o acesso inteiro à organização mantendo todo o histórico. Para revogar só uma loja, use Editar acessos. Continuar?`
+      : `Deseja restaurar a conta de ${user.name} na organização?`;
+
+    if (!window.confirm(confirmation)) {
+      return;
+    }
+
+    setPendingUserId(user.id);
     setFeedback(null);
     startTransition(async () => {
-      const result = await archiveUserAction(target.id, true);
+      const result = await archiveUserAction(user.id, archiving);
+      setPendingUserId(null);
       if (!result.ok) {
         setFeedback({ type: "error", message: result.error });
-        setArchiveTarget(null);
         return;
       }
-      setArchiveTarget(null);
       setFeedback({
         type: "success",
-        message: `${target.name} foi arquivado. O acesso foi bloqueado e o histórico preservado.`,
+        message: archiving
+          ? `${user.name} foi arquivado na organização sem perda de histórico.`
+          : `${user.name} foi restaurado na organização.`,
       });
       router.refresh();
     });
   }
 
-  function handleRestore(user: OrganizationUserSummary) {
-    setFeedback(null);
-    startTransition(async () => {
-      const result = await archiveUserAction(user.id, false);
-      if (!result.ok) {
-        setFeedback({ type: "error", message: result.error });
-        return;
-      }
-      setFeedback({ type: "success", message: `${user.name} foi restaurado.` });
-      router.refresh();
-    });
-  }
+  const archivedCount = users.filter((u) => u.deletedAt !== null).length;
 
   return (
     <div className="space-y-4">
       {feedback && (
         <div
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`rounded-xl border px-4 py-3 text-sm ${
+          role="alert"
+          className={
             feedback.type === "error"
-              ? "border-red-500/40 bg-red-500/10 text-red-400"
-              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-          }`}
+              ? "rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+              : "rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200"
+          }
         >
           {feedback.message}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Visualização de usuários">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "regular"}
-          onClick={() => setTab("regular")}
-          className={`rounded-lg border px-4 py-2 text-sm font-semibold transition ${
-            tab === "regular"
-              ? "border-primary bg-primary/15 text-foreground"
-              : "bg-card text-muted hover:text-foreground"
-          }`}
-        >
-          Ativos e inativos ({regularCount})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "archived"}
-          onClick={() => setTab("archived")}
-          className={`rounded-lg border px-4 py-2 text-sm font-semibold transition ${
-            tab === "archived"
-              ? "border-primary bg-primary/15 text-foreground"
-              : "bg-card text-muted hover:text-foreground"
-          }`}
-        >
-          Arquivados ({archivedCount})
-        </button>
-      </div>
-
       <Card className="p-4">
-        <div className="grid gap-3 md:grid-cols-[1fr_200px_180px]">
-          <div className="relative">
-            <Search className="text-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
-            <Input
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative flex-1 lg:max-w-sm">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar por nome ou e-mail…"
-              aria-label="Buscar usuário por nome ou e-mail"
-              className="pl-9"
+              placeholder="Buscar por nome, e-mail, telefone ou loja..."
+              aria-label="Buscar usuários"
+              className="border-border bg-surface-elevated text-foreground focus:border-primary h-10 w-full rounded-lg border pr-3 pl-9 text-sm focus:outline-none"
             />
           </div>
 
-          <select
-            value={roleFilter}
-            onChange={(event) => setRoleFilter(event.target.value)}
-            aria-label="Filtrar por perfil"
-            className="h-10 rounded-lg border px-3 text-sm outline-none"
-          >
-            <option value="ALL">Todos os perfis</option>
-            {SYSTEM_ROLE_CODES.map((code) => (
-              <option key={code} value={code}>
-                {ROLE_LABELS[code]}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-xs text-slate-300">
+              <Store className="h-3.5 w-3.5 text-slate-400" />
+              <span className="sr-only">Filtrar por loja</span>
+              <select
+                value={storeFilter}
+                onChange={(event) => setStoreFilter(event.target.value)}
+                aria-label="Filtrar por loja"
+                className="border-border bg-surface-elevated text-foreground focus:border-primary h-9 rounded-lg border px-2.5 text-xs font-medium focus:outline-none"
+              >
+                <option value="ALL">Todas as lojas</option>
+                {units.map((unit) => (
+                  <option key={unit.id} value={unit.id}>
+                    {unit.name}
+                  </option>
+                ))}
+                <option value="NONE">Sem lojas liberadas</option>
+              </select>
+            </label>
 
-          {tab === "regular" ? (
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-              aria-label="Filtrar por status"
-              className="h-10 rounded-lg border px-3 text-sm outline-none"
-            >
-              <option value="ALL">Todos os status</option>
-              <option value="ACTIVE">Somente ativos</option>
-              <option value="INACTIVE">Somente inativos</option>
-            </select>
-          ) : (
-            <div className="text-muted flex items-center text-xs">Exibindo contas arquivadas</div>
-          )}
+            {(
+              [
+                ["ALL", "Ativos e inativos"],
+                ["ACTIVE", "Ativos"],
+                ["INACTIVE", "Inativos"],
+                ["ARCHIVED", `Arquivados (${archivedCount})`],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setStatusFilter(value)}
+                className={
+                  statusFilter === value
+                    ? "bg-primary rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
+                    : "border-border bg-surface-elevated text-muted hover:text-foreground rounded-lg border px-3 py-1.5 text-xs font-medium"
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
+        <p className="text-muted mt-3 text-[11px]">
+          Inativar ou arquivar bloqueia a conta inteira em toda a organização. Para remover apenas uma loja, edite os
+          vínculos do colaborador.
+        </p>
       </Card>
 
-      <Card>
-        {filteredUsers.length > 0 ? (
+      <Card className="overflow-hidden">
+        {filteredUsers.length === 0 ? (
+          <div className="px-6 py-12 text-center text-sm text-slate-400">
+            Nenhum usuário encontrado com os filtros aplicados.
+          </div>
+        ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-muted border-b text-left text-xs uppercase">
+            <table className="w-full min-w-[820px] text-left text-sm">
+              <thead className="border-b border-white/10 bg-white/[0.02] text-xs uppercase text-slate-400">
                 <tr>
-                  <th className="px-5 py-3">Usuário</th>
-                  <th className="px-5 py-3">Perfil</th>
-                  <th className="px-5 py-3">Ambientes</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3">Último acesso</th>
-                  <th className="px-5 py-3 text-right">Ações</th>
+                  <th className="px-4 py-3 font-semibold">Colaborador</th>
+                  <th className="px-4 py-3 font-semibold">Conta / Escopo global</th>
+                  <th className="px-4 py-3 font-semibold">Lojas liberadas</th>
+                  <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold">Último acesso</th>
+                  <th className="px-4 py-3 text-right font-semibold">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className="divide-y divide-white/8">
                 {filteredUsers.map((user) => {
                   const isSelf = user.id === currentProfileId;
-                  const isArchived = Boolean(user.deletedAt);
-                  const statusTone = isArchived ? "danger" : user.active ? "success" : "warning";
-                  const statusLabel = isArchived ? "Arquivado" : user.active ? "Ativo" : "Inativo";
+                  const isArchived = user.deletedAt !== null;
+                  const rowBusy = isPending && pendingUserId === user.id;
 
                   return (
-                    <tr key={user.id} className="align-middle">
-                      <td className="px-5 py-4">
-                        <p className="text-foreground font-semibold">
-                          {user.name}
-                          {isSelf && <span className="text-muted ml-2 text-xs font-normal">(você)</span>}
-                        </p>
+                    <tr key={user.id} className="hover:bg-white/[0.02]">
+                      <td className="px-4 py-3.5 align-top">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-white">{user.name}</span>
+                          {isSelf && (
+                            <span className="border-primary/40 bg-primary/10 text-primary rounded-full border px-2 py-0.5 text-[10px] font-semibold">
+                              Você
+                            </span>
+                          )}
+                        </div>
                         <p className="text-muted text-xs">{user.email}</p>
-                        {user.mustChangePassword && !isArchived && (
-                          <p className="mt-1 text-[11px] font-medium text-amber-400">
-                            Troca de senha pendente
-                          </p>
+                        {user.phone && <p className="text-muted text-[11px]">{user.phone}</p>}
+                      </td>
+
+                      <td className="px-4 py-3.5 align-top">
+                        <div className="flex flex-col gap-1">
+                          {user.isOrgAdmin ? (
+                            <span className="inline-flex w-fit items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              Admin da organização
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">Colaborador padrão</span>
+                          )}
+                          {user.mustChangePassword && (
+                            <span className="w-fit rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                              Trocar senha no próximo acesso
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-3.5 align-top">
+                        {user.storeAccesses.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {user.storeAccesses.map((access) => {
+                              const roleLabel =
+                                OPERATIONAL_ROLE_LABELS[access.roleCode as keyof typeof OPERATIONAL_ROLE_LABELS] ??
+                                access.roleCode;
+                              return (
+                                <span
+                                  key={access.businessUnitId}
+                                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-xs text-slate-200"
+                                >
+                                  <Building2 className="h-3 w-3 text-slate-400" />
+                                  <span>{access.businessUnitName}</span>
+                                  <span className="text-slate-400">· {roleLabel}</span>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center rounded-md border border-white/10 bg-white/[0.03] px-2 py-0.5 text-xs text-slate-400">
+                            Sem lojas liberadas
+                          </span>
                         )}
                       </td>
-                      <td className="px-5 py-4">
-                        <Badge tone="neutral">{user.roleLabel}</Badge>
+
+                      <td className="px-4 py-3.5 align-top">
+                        {isArchived ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-500/40 bg-slate-500/15 px-2.5 py-0.5 text-xs font-semibold text-slate-300">
+                            <Archive className="h-3 w-3" />
+                            Arquivado
+                          </span>
+                        ) : user.active ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                            <UserCheck className="h-3 w-3" />
+                            Ativo
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/10 px-2.5 py-0.5 text-xs font-semibold text-red-300">
+                            <UserX className="h-3 w-3" />
+                            Inativo
+                          </span>
+                        )}
                       </td>
-                      <td className="text-muted px-5 py-4 text-xs">{formatUnitsLabel(user)}</td>
-                      <td className="px-5 py-4">
-                        <Badge tone={statusTone}>{statusLabel}</Badge>
-                      </td>
-                      <td className="text-muted px-5 py-4 text-xs">
+
+                      <td className="px-4 py-3.5 align-top text-xs text-slate-400">
                         {user.lastSignInAt ? formatDate(user.lastSignInAt) : "Nunca acessou"}
                       </td>
-                      <td className="px-5 py-4">
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {!isArchived ? (
-                            <>
-                              <Link
-                                href={`/configuracoes/usuarios/${user.id}`}
-                                className="bg-card hover:bg-accent/40 inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                                Editar
-                              </Link>
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                className="h-8 px-2.5 text-xs"
-                                onClick={() => setPasswordTarget({ id: user.id, name: user.name })}
-                                disabled={isPending}
-                              >
-                                <KeyRound className="h-3.5 w-3.5" />
-                                Trocar senha
-                              </Button>
-                              {!isSelf && (
+
+                      <td className="px-4 py-3.5 text-right align-top">
+                        <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          <Link
+                            href={`/admin/usuarios/${user.id}`}
+                            className="border-border bg-surface-elevated hover:border-primary/50 hover:text-primary inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-200 transition"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Editar acessos
+                          </Link>
+
+                          {!isArchived && !isSelf && (
+                            <button
+                              type="button"
+                              disabled={rowBusy}
+                              onClick={() => handleToggleActive(user)}
+                              title={
+                                user.active
+                                  ? "Inativar conta inteira na organização"
+                                  : "Reativar conta na organização"
+                              }
+                              className="border-border bg-surface-elevated inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:opacity-50"
+                            >
+                              <Power className="h-3.5 w-3.5" />
+                              {user.active ? "Inativar conta" : "Reativar"}
+                            </button>
+                          )}
+
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              disabled={rowBusy}
+                              onClick={() => handleArchive(user)}
+                              title={
+                                isArchived
+                                  ? "Restaurar conta na organização"
+                                  : "Arquivar conta inteira preservando histórico"
+                              }
+                              className="border-border bg-surface-elevated inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-red-500/50 hover:text-red-300 disabled:opacity-50"
+                            >
+                              {isArchived ? (
                                 <>
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    className="h-8 px-2.5 text-xs"
-                                    onClick={() => handleToggleActive(user)}
-                                    disabled={isPending}
-                                  >
-                                    <Power className="h-3.5 w-3.5" />
-                                    {user.active ? "Inativar" : "Ativar"}
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    className="h-8 px-2.5 text-xs text-red-400"
-                                    onClick={() => setArchiveTarget({ id: user.id, name: user.name })}
-                                    disabled={isPending}
-                                  >
-                                    <Archive className="h-3.5 w-3.5" />
-                                    Arquivar
-                                  </Button>
+                                  <ArchiveRestore className="h-3.5 w-3.5" />
+                                  Restaurar
+                                </>
+                              ) : (
+                                <>
+                                  <Archive className="h-3.5 w-3.5" />
+                                  Arquivar
                                 </>
                               )}
-                            </>
-                          ) : (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              className="h-8 px-3 text-xs"
-                              onClick={() => handleRestore(user)}
-                              disabled={isPending}
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              Restaurar
-                            </Button>
+                            </button>
                           )}
                         </div>
                       </td>
@@ -334,69 +375,8 @@ export function UsersTable({ users, units, currentProfileId, initialBanner }: Us
               </tbody>
             </table>
           </div>
-        ) : (
-          <EmptyState
-            title={tab === "archived" ? "Nenhum usuário arquivado" : "Nenhum usuário encontrado"}
-            description={
-              tab === "archived"
-                ? "Usuários arquivados preservam histórico e podem ser restaurados aqui."
-                : "Ajuste os filtros ou cadastre um novo usuário para a equipe."
-            }
-          />
         )}
       </Card>
-
-      {passwordTarget && (
-        <PasswordDialog
-          open={Boolean(passwordTarget)}
-          profileId={passwordTarget.id}
-          userName={passwordTarget.name}
-          onClose={() => setPasswordTarget(null)}
-          onSuccess={(message) => {
-            setFeedback({ type: "success", message });
-            router.refresh();
-          }}
-        />
-      )}
-
-      {archiveTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-          role="presentation"
-          onClick={() => setArchiveTarget(null)}
-        >
-          <Card
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="archive-dialog-title"
-            className="w-full max-w-md p-6"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-500/15 text-red-400">
-                <ShieldAlert className="h-5 w-5" />
-              </span>
-              <div>
-                <h2 id="archive-dialog-title" className="text-foreground text-lg font-semibold">
-                  Arquivar {archiveTarget.name}?
-                </h2>
-                <p className="text-muted mt-2 text-sm">
-                  Ao confirmar, o usuário perde o acesso e o histórico é preservado. Essa operação pode ser revertida na
-                  aba Arquivados.
-                </p>
-              </div>
-            </div>
-            <div className="mt-6 flex justify-end gap-2 border-t pt-4">
-              <Button type="button" variant="secondary" onClick={() => setArchiveTarget(null)} disabled={isPending}>
-                Cancelar
-              </Button>
-              <Button type="button" variant="danger" onClick={handleConfirmArchive} disabled={isPending}>
-                {isPending ? "Arquivando…" : "Confirmar arquivamento"}
-              </Button>
-            </div>
-          </Card>
-        </div>
-      )}
     </div>
   );
 }

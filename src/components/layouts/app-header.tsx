@@ -34,9 +34,9 @@ import { BRAND_NAME } from "@/lib/brand";
 import type { BusinessUnit } from "@/lib/business-units";
 import type { Permission } from "@/lib/permission-catalog";
 import {
+  ADMIN_USERS_HREF,
   ASSISTANCE_MENU,
   DELIVERY_MENU,
-  HEADER_SETTINGS_HREF,
   canAccessRoute,
   filterMenuGroups,
   type MenuGroupDef,
@@ -70,6 +70,8 @@ export function AppHeader({
   currentUnit,
   permissions,
   canSwitchUnit = true,
+  canReturnToSelection,
+  isOrgAdmin = false,
   alerts = [],
 }: {
   name: string;
@@ -77,6 +79,8 @@ export function AppHeader({
   currentUnit: BusinessUnit | null;
   permissions: readonly Permission[];
   canSwitchUnit?: boolean;
+  canReturnToSelection?: boolean;
+  isOrgAdmin?: boolean;
   alerts?: ReadonlyArray<DashboardAlert>;
 }) {
   const path = usePathname();
@@ -88,9 +92,10 @@ export function AppHeader({
   const isDelivery = currentUnit?.type === "STORE_DELIVERY";
   const rawGroups = isDelivery ? DELIVERY_MENU : ASSISTANCE_MENU;
   const groups = filterMenuGroups(rawGroups, permissions);
-  const showSettings = canAccessRoute(HEADER_SETTINGS_HREF, permissions);
-  const showAlerts = !isDelivery && canAccessRoute("/ordens-de-servico", permissions);
-  const showTvMode = !isDelivery && canAccessRoute("/tv", permissions);
+  const showAdminUsers = Boolean(isOrgAdmin && canAccessRoute(ADMIN_USERS_HREF, permissions));
+  const showSelectionLink = canReturnToSelection ?? (canSwitchUnit || Boolean(isOrgAdmin));
+  const showAlerts = !isDelivery && canAccessRoute("/ordens-de-servico", permissions, currentUnit?.type);
+  const showTvMode = !isDelivery && canAccessRoute("/tv", permissions, currentUnit?.type);
   const criticalCount = countCriticalAlerts(alerts);
   const badgeLabel = criticalCount > 9 ? "9+" : String(criticalCount);
 
@@ -225,18 +230,6 @@ export function AppHeader({
               )}
             </div>
           )}
-          {showSettings && (
-            <>
-              <TopLink
-                href={HEADER_SETTINGS_HREF}
-                label="Config."
-                icon={Settings}
-                active={path.startsWith("/configuracoes")}
-                onSelect={closeMenu}
-              />
-              <span className="mx-1 h-6 w-px bg-white/10" />
-            </>
-          )}
           <div className="relative h-full">
             <button
               type="button"
@@ -276,10 +269,16 @@ export function AppHeader({
                     Abrir modo TV
                   </Link>
                 )}
-                {canSwitchUnit && (
+                {showAdminUsers && (
+                  <Link href={ADMIN_USERS_HREF} onClick={closeMenu} className="app-dropdown-item" role="menuitem">
+                    <Users />
+                    Usuários e permissões
+                  </Link>
+                )}
+                {showSelectionLink && (
                   <Link href="/selecionar-negocio" onClick={closeMenu} className="app-dropdown-item" role="menuitem">
                     <Repeat2 />
-                    Trocar negócio
+                    {canSwitchUnit ? "Trocar negócio" : "Voltar à seleção"}
                   </Link>
                 )}
                 <form action={logout}>
@@ -361,18 +360,18 @@ export function AppHeader({
                 close={() => setMobileOpen(false)}
               />
             )}
-            {showSettings && (
+            {showAdminUsers && (
               <MobileLink
-                href={HEADER_SETTINGS_HREF}
-                label="Configurações"
-                icon={Settings}
+                href={ADMIN_USERS_HREF}
+                label="Usuários e permissões"
+                icon={Users}
                 close={() => setMobileOpen(false)}
               />
             )}
-            {canSwitchUnit && (
+            {showSelectionLink && (
               <MobileLink
                 href="/selecionar-negocio"
-                label="Trocar negócio"
+                label={canSwitchUnit ? "Trocar negócio" : "Voltar à seleção"}
                 icon={Repeat2}
                 close={() => setMobileOpen(false)}
               />

@@ -28,11 +28,18 @@ const firstAccessPasswordSchema = z
     path: ["confirmation"],
   });
 async function redirectAfterAuth(supabase: Awaited<ReturnType<typeof createClient>>): Promise<never> {
-  const { data: units } = await supabase
-    .from("business_units")
-    .select("id")
-    .eq("active", true)
-    .order("type");
+  const [{ data: units }, { data: isAdmin }] = await Promise.all([
+    supabase
+      .from("business_units")
+      .select("id")
+      .eq("active", true)
+      .order("type"),
+    supabase.rpc("is_org_admin"),
+  ]);
+
+  if (isAdmin === true) {
+    redirect("/selecionar-negocio");
+  }
 
   if (units && units.length === 1) {
     (await cookies()).set("sincro_business_unit", units[0].id, {

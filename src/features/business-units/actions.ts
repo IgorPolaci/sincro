@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
-const selectionSchema = z.object({ businessUnitId: z.uuid(), returnTo:z.enum(["/dashboard"]).optional() });
+const selectionSchema = z.object({ businessUnitId: z.uuid(), returnTo: z.enum(["/dashboard"]).optional() });
 
 export async function selectBusinessUnit(formData: FormData) {
   const parsed = selectionSchema.safeParse(Object.fromEntries(formData));
@@ -20,9 +20,14 @@ export async function selectBusinessUnit(formData: FormData) {
     .eq("active", true)
     .maybeSingle();
 
-  if (!data) return;
+  const cookieStore = await cookies();
+  if (!data) {
+    cookieStore.delete("sincro_business_unit");
+    revalidatePath("/", "layout");
+    redirect("/selecionar-negocio?motivo=unidade-revogada");
+  }
 
-  (await cookies()).set("sincro_business_unit", data.id, {
+  cookieStore.set("sincro_business_unit", data.id, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -30,5 +35,5 @@ export async function selectBusinessUnit(formData: FormData) {
     maxAge: 60 * 60 * 24 * 365,
   });
   revalidatePath("/", "layout");
-  if(parsed.data.returnTo)redirect(parsed.data.returnTo);
+  if (parsed.data.returnTo) redirect(parsed.data.returnTo);
 }

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { requireAccess } from "@/lib/access";
+import { hasAccess, requireAccess } from "@/lib/access";
 import { PageHeader } from "@/components/shared/page-header";
 import { SearchBar } from "@/components/shared/search-bar";
 import { Pagination } from "@/components/shared/pagination";
@@ -18,10 +18,12 @@ export default async function ProductsPage({
   searchParams: Promise<{ q?: string; page?: string }>;
 }) {
   await requireAccess("product.view");
-  const [{ q = "", page = "1" }, supabase, { current }] = await Promise.all([
+  const [{ q = "", page = "1" }, supabase, { current }, canCreateProduct, canManageDelivery] = await Promise.all([
     searchParams,
     createClient(),
     getBusinessUnitContext(),
+    hasAccess("product.create"),
+    hasAccess("ecommerce.manage", { unitType: "STORE_DELIVERY" }),
   ]);
 
   if (!current) {
@@ -51,19 +53,26 @@ export default async function ProductsPage({
 
   const { data, count } = await query;
 
+  const newProductHref =
+    current.type === "STORE_DELIVERY" && canManageDelivery
+      ? "/ecommerce/produtos/novo?origem=produtos"
+      : "/produtos/novo";
+
   return (
     <>
       <PageHeader
         title="Produtos"
         description={`Catálogo, preços e estoque exclusivo de ${current.name}.`}
         action={
-          <Link
-            href="/produtos/novo"
-            className="bg-primary inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white"
-          >
-            <Plus className="h-4 w-4" />
-            Novo produto
-          </Link>
+          canCreateProduct ? (
+            <Link
+              href={newProductHref}
+              className="bg-primary inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white"
+            >
+              <Plus className="h-4 w-4" />
+              Novo produto
+            </Link>
+          ) : undefined
         }
       />
       <Card>

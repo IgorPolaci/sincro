@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { can } from "@/lib/permissions";
 import { publicOrderSchema, quoteOrderSchema, transitionOrderSchema } from "@/lib/validations/delivery";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -134,6 +135,9 @@ export async function transitionOrder(_: OrderActionState, formData: FormData): 
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const { current } = await getBusinessUnitContext();
   if (current?.type !== "STORE_DELIVERY") return { error: "Selecione a unidade Loja e Delivery." };
+  if (!(await can({ businessUnitId: current.id }, "delivery.manage"))) {
+    return { error: "Você não possui permissão para operar pedidos." };
+  }
   const supabase = await createClient();
   const { error } = await supabase.rpc("transition_online_order", {
     p_order_id: parsed.data.orderId,

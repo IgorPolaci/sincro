@@ -8,7 +8,7 @@ import { requireProfile } from "@/lib/auth";
 
 export const metadata = { title: "Usuários e permissões" };
 
-export default async function UsersPage({
+export default async function AdminUsersPage({
   searchParams,
 }: {
   searchParams: Promise<{ status?: string }>;
@@ -27,10 +27,12 @@ export default async function UsersPage({
     <>
       <PageHeader
         title="Usuários e permissões"
-        description="Cadastre colaboradores, atribua perfis e controle permissões individuais por funcionalidade."
+        description="Gerencie colaboradores da organização e configure perfis e módulos permitidos em cada loja."
+        backHref="/selecionar-negocio"
+        preferBackHref
         action={
           <Link
-            href="/configuracoes/usuarios/novo"
+            href="/admin/usuarios/novo"
             className="bg-primary hover:bg-primary-dark inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white transition"
           >
             <UserPlus className="h-4 w-4" />

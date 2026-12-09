@@ -147,7 +147,12 @@ describe("AppHeader dropdowns e navegação de volta", () => {
       />,
     );
 
+    expect(screen.queryByRole("link", { name: /Config\./i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Usuários e permissões/i })).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("button", { name: /Igor Polaci/i }));
+    expect(screen.queryByRole("menuitem", { name: /Usuários e permissões/i })).not.toBeInTheDocument();
+
     const sairBtn = screen.getByRole("menuitem", { name: /Sair/i });
     expect(sairBtn).toHaveAttribute("type", "submit");
 
@@ -159,7 +164,27 @@ describe("AppHeader dropdowns e navegação de volta", () => {
     });
   });
 
-  it("oculta a opção Trocar negócio no desktop e no mobile quando canSwitchUnit é falso", () => {
+  it("exibe Usuários e permissões apenas quando isOrgAdmin é verdadeiro", () => {
+    render(
+      <AppHeader
+        name="Igor Admin"
+        organization="MH Informática e Celulares"
+        currentUnit={techUnit}
+        permissions={ROLE_DEFAULT_PERMISSIONS.ADMIN}
+        isOrgAdmin
+      />,
+    );
+
+    expect(screen.queryByRole("link", { name: /Config\./i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Igor Admin/i }));
+    expect(screen.getByRole("menuitem", { name: /Usuários e permissões/i })).toHaveAttribute(
+      "href",
+      "/admin/usuarios",
+    );
+    expect(screen.getByRole("menuitem", { name: /Trocar negócio/i })).toHaveAttribute("href", "/selecionar-negocio");
+  });
+
+  it("permite voltar à seleção para administrador mesmo quando canSwitchUnit é falso e oculta para colaborador", () => {
     const { rerender } = render(
       <AppHeader
         name="Atendente Teste"
@@ -172,21 +197,27 @@ describe("AppHeader dropdowns e navegação de volta", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Atendente Teste/i }));
     expect(screen.queryByRole("menuitem", { name: /Trocar negócio/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Voltar à seleção/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Abrir menu/i }));
     expect(screen.queryByRole("link", { name: /Trocar negócio/i })).not.toBeInTheDocument();
 
     rerender(
       <AppHeader
-        name="Atendente Teste"
+        name="Admin Loja Única"
         organization="MH Informática e Celulares"
         currentUnit={techUnit}
-        permissions={ROLE_DEFAULT_PERMISSIONS.ATENDENTE}
-        canSwitchUnit
+        permissions={ROLE_DEFAULT_PERMISSIONS.ADMIN}
+        canSwitchUnit={false}
+        canReturnToSelection
+        isOrgAdmin
       />,
     );
 
-    expect(screen.getByRole("menuitem", { name: /Trocar negócio/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Trocar negócio/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Voltar à seleção/i })).toHaveAttribute("href", "/selecionar-negocio");
+    expect(screen.getByRole("menuitem", { name: /Usuários e permissões/i })).toHaveAttribute(
+      "href",
+      "/admin/usuarios",
+    );
   });
 });

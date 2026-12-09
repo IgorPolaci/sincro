@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { can } from "@/lib/permissions";
 import {
   createEcommerceProductSchema,
   ecommerceCategorySchema,
@@ -11,13 +12,93 @@ import {
   ecommerceProductSchema,
   ecommerceSuggestionSchema,
   ecommerceToggleSchema,
+  extractZodFieldErrors,
+  hasStorefrontConfiguration,
   optionGroupSchema,
   storeAppearanceSchema,
   storeAssetSchema,
+  type FieldErrors,
 } from "@/lib/validations/ecommerce";
 
-export type EcommerceState = { error?: string; success?: string };
-export type EcommerceCreateResult = EcommerceState & { listingId?: string };
+export type EcommerceFieldErrors = FieldErrors;
+export type EcommerceState = { error?: string; fieldErrors?: EcommerceFieldErrors; success?: string };
+export type EcommerceCreateResult = EcommerceState & {
+  productId?: string;
+  listingId?: string | null;
+  published?: boolean;
+};
+
+type DbErrorLike = {
+  code?: string | null;
+  message?: string | null;
+  details?: string | null;
+  constraint?: string | null;
+};
+
+function mapCreateProductPersistenceError(error: DbErrorLike): EcommerceCreateResult {
+  if (error.code === "23505") {
+    const haystack = `${error.constraint ?? ""} ${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
+    if (haystack.includes("barcode")) {
+      return {
+        error: "Já existe um produto com este código de barras nesta unidade.",
+        fieldErrors: {
+          barcode: "Código de barras já cadastrado nesta unidade. Informe outro código ou deixe em branco.",
+        },
+      };
+    }
+    if (haystack.includes("sku")) {
+      return {
+        error: "Já existe um produto com este SKU nesta unidade.",
+        fieldErrors: {
+          sku: "SKU já cadastrado nesta unidade. Informe um SKU único.",
+        },
+      };
+    }
+    if (haystack.includes("slug") || haystack.includes("ecommerce_products")) {
+      return {
+        error: "Já existe outro produto com este endereço (slug) nesta loja.",
+        fieldErrors: {
+          slug: "Endereço (slug) já está em uso nesta loja. Altere para um endereço único.",
+        },
+      };
+    }
+    return { error: "SKU, código de barras ou endereço do produto já cadastrado nesta unidade." };
+  }
+
+  const message = error.message ?? "";
+  if (message.includes("Acesso negado para publicar")) {
+    return { error: "Você não possui permissão para publicar ou configurar dados da loja online." };
+  }
+  if (message.includes("Acesso negado")) {
+    return { error: "Você não possui permissão para cadastrar produtos." };
+  }
+  if (message.includes("Endereço (slug) inválido")) {
+    return {
+      error: "Endereço (slug) inválido: informe ao menos 2 letras ou números.",
+      fieldErrors: { slug: "Informe ao menos 2 letras ou números para o endereço do produto." },
+    };
+  }
+  if (message.includes("Categoria inválida")) {
+    return {
+      error: "A categoria selecionada é inválida ou foi desativada.",
+      fieldErrors: { categoryId: "Selecione uma categoria válida." },
+    };
+  }
+  if (message.includes("preço promocional")) {
+    return {
+      error: "O preço promocional não pode superar o preço de venda online.",
+      fieldErrors: { promotionalPrice: "O preço promocional não pode superar o preço online." },
+    };
+  }
+  if (message.includes("Nome comercial e preço online")) {
+    return {
+      error: "Para publicar no site, informe nome comercial e preço online.",
+      fieldErrors: { displayName: "Informe o nome comercial para publicar." },
+    };
+  }
+  return { error: "Não foi possível cadastrar o produto." };
+}
+
 async function context() {
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   if (current?.type !== "STORE_DELIVERY") return null;
@@ -27,42 +108,71 @@ async function context() {
 
 export async function createEcommerceProduct(input: unknown): Promise<EcommerceCreateResult> {
   const parsed = createEcommerceProductSchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  if (!parsed.success) return extractZodFieldErrors(parsed.error);
+
   const ctx = await context();
   if (!ctx) return { error: "Selecione Loja Online & Delivery." };
+
   const value = parsed.data;
+  const hasStorefrontConfig = hasStorefrontConfiguration(value);
+
+  const canCreateProduct = await can({ businessUnitId: ctx.current.id }, "product.create");
+  if (!canCreateProduct) {
+    return { error: "Você não possui permissão para cadastrar produtos." };
+  }
+
+  if (hasStorefrontConfig) {
+    const canManageStorefront = await can({ businessUnitId: ctx.current.id }, "ecommerce.manage");
+    if (!canManageStorefront) {
+      return { error: "Você não possui permissão para publicar ou configurar dados da loja online." };
+    }
+  }
+
   const { data, error } = await ctx.supabase.rpc("create_ecommerce_product", {
     p_input: {
       business_unit_id: ctx.current.id,
       name: value.name,
       sku: value.sku,
-      slug: value.slug,
-      display_name: value.displayName,
-      description: value.description ?? "",
-      short_description: value.shortDescription ?? "",
-      category_id: value.categoryId ?? "",
+      barcode: value.barcode ?? "",
+      location: value.location ?? "",
+      is_accessory: value.isAccessory,
+      internal_description: value.internalDescription ?? "",
       cost_price: value.costPrice,
       sale_price: value.salePrice,
-      online_price: value.onlinePrice,
-      promotional_price: value.promotionalPrice ?? "",
       minimum_stock: value.minimumStock,
       unit: value.unit,
-      max_per_order: value.maxPerOrder ?? "",
-      seo_title: value.seoTitle ?? "",
-      seo_description: value.seoDescription ?? "",
+      client_request_id: value.clientRequestId ?? "",
+      display_name: hasStorefrontConfig ? (value.displayName ?? "") : "",
+      slug: hasStorefrontConfig ? (value.slug ?? "") : "",
+      category_id: hasStorefrontConfig ? (value.categoryId ?? "") : "",
+      online_price: hasStorefrontConfig && value.onlinePrice !== null ? value.onlinePrice : "",
+      promotional_price: hasStorefrontConfig && value.promotionalPrice !== null ? value.promotionalPrice : "",
+      max_per_order: hasStorefrontConfig && value.maxPerOrder !== null ? value.maxPerOrder : "",
+      short_description: hasStorefrontConfig ? (value.shortDescription ?? "") : "",
+      description: hasStorefrontConfig ? (value.description ?? "") : "",
+      seo_title: hasStorefrontConfig ? (value.seoTitle ?? "") : "",
+      seo_description: hasStorefrontConfig ? (value.seoDescription ?? "") : "",
       is_published: value.isPublished,
-      is_featured: value.isFeatured,
+      is_featured: hasStorefrontConfig ? value.isFeatured : false,
     },
   });
-  if (error)
-    return {
-      error:
-        error.code === "23505" ? "SKU ou endereço do produto já cadastrado." : "Não foi possível cadastrar o produto.",
-    };
-  const result = data as { listing_id: string };
+
+  if (error) return mapCreateProductPersistenceError(error);
+
+  const result = (data ?? {}) as { product_id?: string; listing_id?: string | null };
+  revalidatePath("/produtos");
   revalidatePath("/ecommerce");
   revalidatePath("/ecommerce/produtos");
-  return { success: "Produto cadastrado.", listingId: result.listing_id };
+  revalidatePath("/estoque");
+  revalidatePath("/relatorios");
+  revalidatePath("/loja");
+
+  return {
+    success: "Produto cadastrado.",
+    productId: result.product_id,
+    listingId: result.listing_id ?? null,
+    published: value.isPublished,
+  };
 }
 
 export async function saveEcommerceProduct(_: EcommerceState, formData: FormData): Promise<EcommerceState> {
@@ -73,10 +183,29 @@ export async function saveEcommerceProduct(_: EcommerceState, formData: FormData
     availableForDelivery: formData.get("availableForDelivery") === "on",
     availableForPickup: formData.get("availableForPickup") === "on",
   });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  if (!parsed.success) return extractZodFieldErrors(parsed.error);
+
   const ctx = await context();
   if (!ctx) return { error: "Selecione Loja Online & Delivery." };
+
+  if (!(await can({ businessUnitId: ctx.current.id }, "ecommerce.manage"))) {
+    return { error: "Você não possui permissão para gerenciar a loja online." };
+  }
+
   const value = parsed.data;
+  const { data: existingListing } = await ctx.supabase
+    .from("ecommerce_products")
+    .select("id,products!inner(business_unit_id)")
+    .eq("id", value.listingId)
+    .eq("business_unit_id", ctx.current.id)
+    .eq("products.business_unit_id", ctx.current.id)
+    .is("removed_at", null)
+    .maybeSingle();
+
+  if (!existingListing) {
+    return { error: "Produto não encontrado nesta loja ou vínculo inválido." };
+  }
+
   const { error } = await ctx.supabase
     .from("ecommerce_products")
     .update({
@@ -100,24 +229,37 @@ export async function saveEcommerceProduct(_: EcommerceState, formData: FormData
       available_for_pickup: value.availableForPickup,
     })
     .eq("id", value.listingId)
-    .eq("business_unit_id", ctx.current.id);
-  if (error)
-    return {
-      error:
-        error.code === "23505"
-          ? "Já existe outro produto com este endereço (slug)."
-          : "Não foi possível salvar a publicação.",
-    };
+    .eq("business_unit_id", ctx.current.id)
+    .is("removed_at", null);
+
+  if (error) {
+    if (error.code === "23505") {
+      return {
+        error: "Já existe outro produto com este endereço (slug) nesta loja.",
+        fieldErrors: {
+          slug: "Endereço (slug) já está em uso por outro produto. Informe um endereço único.",
+        },
+      };
+    }
+    return { error: "Não foi possível salvar a publicação." };
+  }
+
+  revalidatePath("/produtos");
   revalidatePath("/ecommerce");
   revalidatePath("/ecommerce/produtos");
   revalidatePath(`/ecommerce/produtos/${value.listingId}`);
+  revalidatePath("/loja");
   return { success: "Produto atualizado na loja online." };
 }
+
 export async function createEcommerceCategory(_: EcommerceState, formData: FormData): Promise<EcommerceState> {
   const parsed = ecommerceCategorySchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
   if (!ctx) return { error: "Selecione Loja Online & Delivery." };
+  if (!(await can({ businessUnitId: ctx.current.id }, "ecommerce.manage"))) {
+    return { error: "Você não possui permissão para gerenciar a loja online." };
+  }
   const { error } = await ctx.supabase
     .from("product_categories")
     .insert({
@@ -131,16 +273,22 @@ export async function createEcommerceCategory(_: EcommerceState, formData: FormD
   revalidatePath("/ecommerce/produtos");
   return { success: "Categoria criada." };
 }
+
 export async function createOptionGroup(_: EcommerceState, formData: FormData): Promise<EcommerceState> {
   const parsed = optionGroupSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
   if (!ctx) return { error: "Selecione Loja Online & Delivery." };
+  if (!(await can({ businessUnitId: ctx.current.id }, "ecommerce.manage"))) {
+    return { error: "Você não possui permissão para gerenciar a loja online." };
+  }
   const { data: listing } = await ctx.supabase
     .from("ecommerce_products")
-    .select("id")
+    .select("id,products!inner(business_unit_id)")
     .eq("id", parsed.data.listingId)
     .eq("business_unit_id", ctx.current.id)
+    .eq("products.business_unit_id", ctx.current.id)
+    .is("removed_at", null)
     .maybeSingle();
   if (!listing) return { error: "Produto não encontrado." };
   const { error } = await ctx.supabase
@@ -157,16 +305,21 @@ export async function createOptionGroup(_: EcommerceState, formData: FormData): 
   revalidatePath(`/ecommerce/produtos/${listing.id}`);
   return { success: "Grupo de opções criado." };
 }
+
 export async function createEcommerceOption(_: EcommerceState, formData: FormData): Promise<EcommerceState> {
   const parsed = ecommerceOptionSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
   if (!ctx) return { error: "Selecione Loja Online & Delivery." };
+  if (!(await can({ businessUnitId: ctx.current.id }, "ecommerce.manage"))) {
+    return { error: "Você não possui permissão para gerenciar a loja online." };
+  }
   const { data: group } = await ctx.supabase
     .from("ecommerce_option_groups")
-    .select("id,ecommerce_product_id,ecommerce_products!inner(business_unit_id)")
+    .select("id,ecommerce_product_id,ecommerce_products!inner(business_unit_id,removed_at)")
     .eq("id", parsed.data.groupId)
     .eq("ecommerce_products.business_unit_id", ctx.current.id)
+    .is("ecommerce_products.removed_at", null)
     .maybeSingle();
   if (!group) return { error: "Grupo não encontrado." };
   const { error } = await ctx.supabase
@@ -182,16 +335,22 @@ export async function createEcommerceOption(_: EcommerceState, formData: FormDat
   revalidatePath(`/ecommerce/produtos/${group.ecommerce_product_id}`);
   return { success: "Opção criada." };
 }
+
 export async function registerEcommerceImage(input: unknown): Promise<EcommerceState> {
   const parsed = ecommerceImageSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
   if (!ctx) return { error: "Selecione Loja Online & Delivery." };
+  if (!(await can({ businessUnitId: ctx.current.id }, "ecommerce.manage"))) {
+    return { error: "Você não possui permissão para gerenciar imagens da loja online." };
+  }
   const { data: listing } = await ctx.supabase
     .from("ecommerce_products")
-    .select("id")
+    .select("id,products!inner(business_unit_id)")
     .eq("id", parsed.data.listingId)
     .eq("business_unit_id", ctx.current.id)
+    .eq("products.business_unit_id", ctx.current.id)
+    .is("removed_at", null)
     .maybeSingle();
   if (!listing) return { error: "Produto não encontrado." };
   if (!parsed.data.storagePath.startsWith(`${ctx.organizationId}/${ctx.current.id}/${listing.id}/`))
@@ -212,37 +371,68 @@ export async function registerEcommerceImage(input: unknown): Promise<EcommerceS
     });
   if (error) return { error: "Não foi possível registrar a imagem." };
   revalidatePath(`/ecommerce/produtos/${listing.id}`);
+  revalidatePath("/ecommerce/produtos");
+  revalidatePath("/ecommerce");
+  revalidatePath("/loja");
   return { success: "Imagem adicionada." };
 }
+
 export async function toggleEcommerceEntity(input: unknown): Promise<EcommerceState> {
   const parsed = ecommerceToggleSchema.safeParse(input);
   if (!parsed.success) return { error: "Operação inválida." };
   const ctx = await context();
   if (!ctx) return { error: "Selecione Loja Online & Delivery." };
+  if (!(await can({ businessUnitId: ctx.current.id }, "ecommerce.manage"))) {
+    return { error: "Você não possui permissão para gerenciar a loja online." };
+  }
   if (parsed.data.entity === "GROUP") {
+    const { data: existing } = await ctx.supabase
+      .from("ecommerce_option_groups")
+      .select("id,ecommerce_product_id,ecommerce_products!inner(business_unit_id,removed_at)")
+      .eq("id", parsed.data.id)
+      .eq("ecommerce_products.business_unit_id", ctx.current.id)
+      .is("ecommerce_products.removed_at", null)
+      .maybeSingle();
+    if (!existing) return { error: "Grupo não encontrado nesta loja." };
     const { data, error } = await ctx.supabase
       .from("ecommerce_option_groups")
       .update({ active: parsed.data.active })
-      .eq("id", parsed.data.id)
+      .eq("id", existing.id)
       .select("ecommerce_product_id")
       .single();
     if (error) return { error: "Não foi possível atualizar o grupo." };
     revalidatePath(`/ecommerce/produtos/${data.ecommerce_product_id}`);
   } else if (parsed.data.entity === "OPTION") {
+    const { data: existing } = await ctx.supabase
+      .from("ecommerce_options")
+      .select("id,option_group_id,ecommerce_option_groups!inner(ecommerce_product_id,ecommerce_products!inner(business_unit_id,removed_at))")
+      .eq("id", parsed.data.id)
+      .eq("ecommerce_option_groups.ecommerce_products.business_unit_id", ctx.current.id)
+      .is("ecommerce_option_groups.ecommerce_products.removed_at", null)
+      .maybeSingle();
+    if (!existing) return { error: "Opção não encontrada nesta loja." };
     const { data, error } = await ctx.supabase
       .from("ecommerce_options")
       .update({ active: parsed.data.active })
-      .eq("id", parsed.data.id)
+      .eq("id", existing.id)
       .select("option_group_id,ecommerce_option_groups(ecommerce_product_id)")
       .single();
     if (error) return { error: "Não foi possível atualizar a opção." };
     const group = data.ecommerce_option_groups as unknown as { ecommerce_product_id: string };
     revalidatePath(`/ecommerce/produtos/${group.ecommerce_product_id}`);
   } else {
+    const { data: existing } = await ctx.supabase
+      .from("ecommerce_product_images")
+      .select("id,ecommerce_product_id,ecommerce_products!inner(business_unit_id,removed_at)")
+      .eq("id", parsed.data.id)
+      .eq("ecommerce_products.business_unit_id", ctx.current.id)
+      .is("ecommerce_products.removed_at", null)
+      .maybeSingle();
+    if (!existing) return { error: "Imagem não encontrada nesta loja." };
     const { data, error } = await ctx.supabase
       .from("ecommerce_product_images")
       .update({ removed_at: parsed.data.active ? null : new Date().toISOString() })
-      .eq("id", parsed.data.id)
+      .eq("id", existing.id)
       .select("ecommerce_product_id")
       .single();
     if (error) return { error: "Não foi possível atualizar a imagem." };
@@ -250,11 +440,15 @@ export async function toggleEcommerceEntity(input: unknown): Promise<EcommerceSt
   }
   return { success: "Atualizado." };
 }
+
 export async function saveStoreAppearance(_: EcommerceState, formData: FormData): Promise<EcommerceState> {
   const parsed = storeAppearanceSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
   if (!ctx) return { error: "Selecione Loja Online & Delivery." };
+  if (!(await can({ businessUnitId: ctx.current.id }, "ecommerce.manage"))) {
+    return { error: "Você não possui permissão para gerenciar a loja online." };
+  }
   const { error } = await ctx.supabase
     .from("delivery_settings")
     .update({
@@ -272,15 +466,21 @@ export async function saveStoreAppearance(_: EcommerceState, formData: FormData)
   revalidatePath("/loja");
   return { success: "Aparência atualizada." };
 }
+
 export async function saveProductSuggestion(input: unknown): Promise<EcommerceState> {
   const parsed = ecommerceSuggestionSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
   if (!ctx) return { error: "Selecione Loja Online & Delivery." };
+  if (!(await can({ businessUnitId: ctx.current.id }, "ecommerce.manage"))) {
+    return { error: "Você não possui permissão para gerenciar a loja online." };
+  }
   const { data: listings } = await ctx.supabase
     .from("ecommerce_products")
-    .select("id")
+    .select("id,products!inner(business_unit_id)")
     .eq("business_unit_id", ctx.current.id)
+    .eq("products.business_unit_id", ctx.current.id)
+    .is("removed_at", null)
     .in("id", [parsed.data.listingId, parsed.data.suggestedListingId]);
   if (listings?.length !== 2) return { error: "Produto sugerido inválido." };
   const { error } = await ctx.supabase
@@ -298,11 +498,15 @@ export async function saveProductSuggestion(input: unknown): Promise<EcommerceSt
   revalidatePath(`/ecommerce/produtos/${parsed.data.listingId}`);
   return { success: "Sugestões atualizadas." };
 }
+
 export async function saveStoreAsset(input: unknown): Promise<EcommerceState> {
   const parsed = storeAssetSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
   if (!ctx) return { error: "Selecione Loja Online & Delivery." };
+  if (!(await can({ businessUnitId: ctx.current.id }, "ecommerce.manage"))) {
+    return { error: "Você não possui permissão para gerenciar a loja online." };
+  }
   if (!parsed.data.storagePath.startsWith(`${ctx.organizationId}/${ctx.current.id}/store/`))
     return { error: "Caminho de imagem inválido." };
   const field = parsed.data.assetType === "LOGO" ? "logo_path" : "banner_path";

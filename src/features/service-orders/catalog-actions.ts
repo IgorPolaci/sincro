@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { getBusinessUnitContext } from "@/lib/business-units";
 import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { serviceCatalogItemSchema } from "@/lib/validations/service-order";
@@ -47,7 +48,12 @@ export async function saveServiceCatalogItemAction(
     return { error: parsed.error.issues[0]?.message ?? "Dados inválidos do serviço." };
   }
 
-  if (!(await can({}, "service_catalog.manage"))) {
+  const { current } = await getBusinessUnitContext();
+  if (!current || current.type !== "TECHNICAL_ASSISTANCE") {
+    return { error: "O catálogo de serviços e valores é exclusivo da Assistência Técnica." };
+  }
+
+  if (!(await can({ businessUnitId: current.id }, "service_catalog.manage"))) {
     return { error: "Você não possui permissão para gerenciar o catálogo de serviços." };
   }
 
@@ -62,6 +68,7 @@ export async function saveServiceCatalogItemAction(
     p_estimated_minutes: d.estimatedMinutes ?? null,
     p_active: d.active,
     p_position: d.position,
+    p_business_unit_id: current.id,
   });
 
   if (error) {
@@ -85,7 +92,12 @@ export async function toggleServiceCatalogItemActiveAction(
     return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   }
 
-  if (!(await can({}, "service_catalog.manage"))) {
+  const { current } = await getBusinessUnitContext();
+  if (!current || current.type !== "TECHNICAL_ASSISTANCE") {
+    return { error: "O catálogo de serviços e valores é exclusivo da Assistência Técnica." };
+  }
+
+  if (!(await can({ businessUnitId: current.id }, "service_catalog.manage"))) {
     return { error: "Você não possui permissão para gerenciar o catálogo de serviços." };
   }
 
@@ -110,6 +122,7 @@ export async function toggleServiceCatalogItemActiveAction(
     p_estimated_minutes: existing.estimated_minutes,
     p_active: parsed.data.active,
     p_position: existing.position,
+    p_business_unit_id: current.id,
   });
 
   if (error) {
@@ -130,13 +143,19 @@ export async function archiveServiceCatalogItemAction(
     return { error: "Serviço inválido." };
   }
 
-  if (!(await can({}, "service_catalog.manage"))) {
+  const { current } = await getBusinessUnitContext();
+  if (!current || current.type !== "TECHNICAL_ASSISTANCE") {
+    return { error: "O catálogo de serviços e valores é exclusivo da Assistência Técnica." };
+  }
+
+  if (!(await can({ businessUnitId: current.id }, "service_catalog.manage"))) {
     return { error: "Você não possui permissão para arquivar serviços." };
   }
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("archive_service_catalog_item", {
     p_id: parsed.data,
+    p_business_unit_id: current.id,
   });
 
   if (error) {

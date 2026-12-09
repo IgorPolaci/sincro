@@ -26,19 +26,27 @@ export async function createProduct(input: ProductFormValues): Promise<MutationR
   ]);
   const { error } = await supabase.from("products").insert({
     ...parsed.data,
+    barcode: parsed.data.barcode || null,
+    description: parsed.data.description || null,
+    location: parsed.data.location || null,
+    notes: parsed.data.notes || null,
     is_accessory: parsed.data.is_accessory ?? false,
     organization_id: org,
     business_unit_id: current.id,
     created_by: actor,
     updated_by: actor,
   });
-  if (error)
+  if (error) {
+    const details = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
+    const conflictMessage = details.includes("barcode")
+      ? "Código de barras já cadastrado nesta unidade."
+      : details.includes("sku")
+        ? "SKU já cadastrado nesta unidade."
+        : "SKU ou código de barras já cadastrado nesta unidade.";
     return {
-      error:
-        error.code === "23505"
-          ? "SKU ou código de barras já cadastrado nesta unidade."
-          : "Não foi possível cadastrar o produto.",
+      error: error.code === "23505" ? conflictMessage : "Não foi possível cadastrar o produto.",
     };
+  }
   revalidatePath("/produtos");
   revalidatePath("/relatorios");
   redirect("/produtos");

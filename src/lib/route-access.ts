@@ -1,4 +1,4 @@
-import type { Permission } from "@/lib/permission-catalog";
+import type { BusinessUnitType, Permission } from "@/lib/permission-catalog";
 
 export type PermissionRequirement = Permission | readonly Permission[];
 
@@ -30,7 +30,7 @@ export type MenuGroupDef = {
   items: readonly MenuItemDef[];
 };
 
-export const HEADER_SETTINGS_HREF = "/configuracoes";
+export const ADMIN_USERS_HREF = "/admin/usuarios";
 
 export const ASSISTANCE_MENU: readonly MenuGroupDef[] = [
   {
@@ -64,6 +64,12 @@ export const ASSISTANCE_MENU: readonly MenuGroupDef[] = [
         label: "Recibos",
         icon: "FileText",
         description: "Venda de aparelhos e produtos",
+      },
+      {
+        href: "/configuracoes/servicos",
+        label: "Serviços e valores",
+        icon: "Wrench",
+        description: "Catálogo técnico de serviços para O.S.",
       },
     ],
   },
@@ -122,10 +128,12 @@ export const DELIVERY_MENU: readonly MenuGroupDef[] = [
 
 /** Mapa único de rota/prefixo -> permissão exigida, usado pelo menu e pelas guardas de página/API. */
 export const ROUTE_PERMISSIONS: Readonly<Record<string, PermissionRequirement>> = {
+  "/admin/usuarios": "user.manage",
+  "/admin": "user.manage",
   "/ordens-de-servico/nova": "service_order.create",
   "/ordens-de-servico": "service_order.view",
-  "/monitoramento": "service_order.view",
-  "/tv": "service_order.view",
+  "/monitoramento": "monitoring.view",
+  "/tv": "monitoring.view",
   "/clientes/novo": "customer.create",
   "/clientes/editar": "customer.update",
   "/clientes": "customer.view",
@@ -141,9 +149,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, PermissionRequirement>> 
   "/recibos/novo": "receipt.create",
   "/recibos": "receipt.view",
   "/pedidos": "delivery.view",
-  "/ecommerce/produtos": "delivery.manage",
-  "/ecommerce": "delivery.manage",
-  "/delivery/configuracoes": "delivery.manage",
+  "/ecommerce/produtos/novo": ["ecommerce.manage", "product.create"],
+  "/ecommerce/produtos": "ecommerce.manage",
+  "/ecommerce": "ecommerce.manage",
+  "/delivery/configuracoes": "delivery_settings.manage",
   "/caixa": "cash.view",
   "/financeiro/fluxo-de-caixa": ["finance.view", "cash.view"],
   "/financeiro": "finance.view",
@@ -161,6 +170,23 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, PermissionRequirement>> 
   "/fornecedores": "product.view",
 };
 
+const ASSISTANCE_ONLY_ROUTE_PREFIXES = [
+  "/ordens-de-servico",
+  "/monitoramento",
+  "/tv",
+  "/recibos",
+  "/relatorios/assistencia",
+  "/configuracoes/servicos",
+  "/api/relatorios/assistencia",
+  "/api/assistencia",
+] as const;
+
+const DELIVERY_ONLY_ROUTE_PREFIXES = [
+  "/pedidos",
+  "/ecommerce",
+  "/delivery",
+] as const;
+
 const SORTED_ROUTE_PREFIXES = Object.keys(ROUTE_PERMISSIONS).sort((a, b) => b.length - a.length);
 
 function normalizePathname(pathname: string): string {
@@ -173,6 +199,18 @@ function normalizePathname(pathname: string): string {
 
 function toPermissionSet(granted: ReadonlySet<Permission> | readonly Permission[]): ReadonlySet<Permission> {
   return granted instanceof Set ? granted : new Set(granted);
+}
+
+export function isRouteAllowedForUnitType(pathname: string, unitType: BusinessUnitType): boolean {
+  const normalized = normalizePathname(pathname);
+  if (unitType === "STORE_DELIVERY") {
+    return !ASSISTANCE_ONLY_ROUTE_PREFIXES.some(
+      (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+    );
+  }
+  return !DELIVERY_ONLY_ROUTE_PREFIXES.some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+  );
 }
 
 export function hasPermissionRequirement(
@@ -204,7 +242,16 @@ export function getRequiredPermissionForRoute(pathname: string): PermissionRequi
 export function canAccessRoute(
   pathname: string,
   granted: ReadonlySet<Permission> | readonly Permission[],
+  unitType?: BusinessUnitType,
 ): boolean {
+  if (unitType && !isRouteAllowedForUnitType(pathname, unitType)) {
+    return false;
+  }
+  const normalized = normalizePathname(pathname);
+  if (normalized === "/ecommerce/produtos/novo" || normalized.startsWith("/ecommerce/produtos/novo/")) {
+    const grantedSet = toPermissionSet(granted);
+    return grantedSet.has("ecommerce.manage") && grantedSet.has("product.create");
+  }
   const requirement = getRequiredPermissionForRoute(pathname);
   if (requirement === null) {
     return true;
@@ -227,4 +274,33 @@ export function filterMenuGroups<T extends { items: readonly { href: string }[] 
   }
 
   return filtered;
+}
+
+export function getFirstAllowedRoute(
+  unitType: BusinessUnitType,
+  granted: ReadonlySet<Permission> | readonly Permission[],
+): string | null {
+  const groups = unitType === "STORE_DELIVERY" ? DELIVERY_MENU : ASSISTANCE_MENU;
+  const visible = filterMenuGroups(groups, granted);
+  return visible[0]?.items[0]?.href ?? null;
+}
+
+export function hasDashboardWidgetsAccess(
+  unitType: BusinessUnitType,
+  granted: ReadonlySet<Permission> | readonly Permission[],
+): boolean {
+  const grantedSet = toPermissionSet(granted);
+  if (unitType === "STORE_DELIVERY") {
+    return (
+      grantedSet.has("delivery.view") ||
+      grantedSet.has("finance.view") ||
+      grantedSet.has("report.view") ||
+      grantedSet.has("audit.view")
+    );
+  }
+  return (
+    grantedSet.has("service_order.view") ||
+    grantedSet.has("finance.view") ||
+    grantedSet.has("report.view")
+  );
 }

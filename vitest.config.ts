@@ -9,5 +9,10 @@ export default defineConfig({
     exclude: ["e2e/**", "node_modules/**", ".next/**", "dist/**", ".vinext/**", ".wrangler/**"],
     coverage: { provider: "v8", reporter: ["text", "html"] },
   },
-  resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
+  resolve: {
+    alias: {
+      "@": path.resolve(import.meta.dirname, "./src"),
+      "server-only": path.resolve(import.meta.dirname, "./vitest.server-only.ts"),
+    },
+  },
 });

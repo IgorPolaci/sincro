@@ -1,18 +1,39 @@
-import { LogOut, ShoppingBag, Wrench } from "lucide-react";
+import { LogOut, ShieldAlert, ShoppingBag, Users, Wrench } from "lucide-react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MhLogo } from "@/components/brand/mh-logo";
 import { logout } from "@/features/auth/actions";
 import { selectBusinessUnit } from "@/features/business-units/actions";
+import { hasOrgPermission, isOrgAdmin } from "@/lib/access";
 import { requireProfile } from "@/lib/auth";
 import { BRAND_NAME, normalizeBrandName } from "@/lib/brand";
 import { getBusinessUnitContext, type BusinessUnit } from "@/lib/business-units";
 
 export const metadata = { title: "Selecionar negócio" };
 
-export default async function SelectBusinessPage() {
-  const [profile, { units }] = await Promise.all([requireProfile(), getBusinessUnitContext()]);
+export default async function SelectBusinessPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ motivo?: string; acesso?: string }>;
+}) {
+  const [profile, unitContext, admin, canManageUsers, resolvedSearchParams] = await Promise.all([
+    requireProfile(),
+    getBusinessUnitContext(),
+    isOrgAdmin(),
+    hasOrgPermission("user.manage"),
+    searchParams ?? Promise.resolve({} as { motivo?: string; acesso?: string }),
+  ]);
+
   if (profile.must_change_password) redirect("/alterar-senha");
-  if (units.length === 1) redirect("/dashboard");
+
+  const canManageOrgUsers = admin && canManageUsers;
+  const { units, hadRevokedSelection } = unitContext;
+  const accessDenied = resolvedSearchParams.acesso === "negado";
+  const unitRevoked = resolvedSearchParams.motivo === "unidade-revogada" || hadRevokedSelection;
+
+  if (!canManageOrgUsers && units.length === 1 && !unitRevoked && !accessDenied) {
+    redirect("/dashboard");
+  }
 
   return (
     <main
@@ -23,7 +44,7 @@ export default async function SelectBusinessPage() {
       }}
     >
       <div className="mx-auto max-w-5xl">
-        <header className="flex items-center justify-between gap-3">
+        <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <MhLogo variant="monogram" size={28} priority />
             <div>
@@ -31,12 +52,23 @@ export default async function SelectBusinessPage() {
               <p className="text-xs text-[#8E9196]">{profile.name}</p>
             </div>
           </div>
-          <form action={logout}>
-            <button className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-[#2A2C31] bg-[#17181B] px-4 text-sm font-semibold text-slate-200 transition hover:bg-[#2A2C31]">
-              <LogOut className="h-4 w-4" />
-              Sair
-            </button>
-          </form>
+          <div className="flex items-center gap-2.5">
+            {canManageOrgUsers && (
+              <Link
+                href="/admin/usuarios"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#2A2C31] bg-[#17181B] px-4 text-sm font-semibold text-slate-100 transition hover:border-white/25 hover:bg-[#23252A]"
+              >
+                <Users className="h-4 w-4 text-red-400" />
+                Usuários e permissões
+              </Link>
+            )}
+            <form action={logout}>
+              <button className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-[#2A2C31] bg-[#17181B] px-4 text-sm font-semibold text-slate-200 transition hover:bg-[#2A2C31]">
+                <LogOut className="h-4 w-4" />
+                Sair
+              </button>
+            </form>
+          </div>
         </header>
 
         <section className="py-12 text-center sm:py-14">
@@ -45,16 +77,58 @@ export default async function SelectBusinessPage() {
             Qual negócio você deseja acessar?
           </h1>
           <p className="mx-auto mt-3 max-w-2xl text-sm text-[#8E9196]">
-            Cada negócio possui sua própria operação, estoque e caixa. Clientes, usuários e alguns cadastros continuam
-            compartilhados.
+            Escolha o negócio que deseja acessar. Cada loja tem seus próprios dados e permissões.
           </p>
         </section>
 
-        <div className="grid gap-6 md:grid-cols-2">
-          {units.map((unit) => (
-            <BusinessChoice key={unit.id} unit={unit} />
-          ))}
-        </div>
+        {unitRevoked && (
+          <div
+            role="alert"
+            className="mb-6 flex items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+          >
+            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>Seu acesso à loja anterior foi revogado ou alterado. Selecione uma loja autorizada abaixo.</span>
+          </div>
+        )}
+
+        {accessDenied && (
+          <div
+            role="alert"
+            className="mb-6 flex items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+          >
+            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>Acesso negado. Você não tem permissão para acessar o recurso solicitado.</span>
+          </div>
+        )}
+
+        {units.length > 0 ? (
+          <div className="grid gap-6 md:grid-cols-2">
+            {units.map((unit) => (
+              <BusinessChoice key={unit.id} unit={unit} />
+            ))}
+          </div>
+        ) : (
+          <div className="mx-auto max-w-xl rounded-2xl border border-[#2A2C31] bg-[#17181B] p-8 text-center">
+            <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+              <ShieldAlert className="h-6 w-6" />
+            </span>
+            <h2 className="mt-4 text-xl font-bold text-white">Sem acesso a lojas</h2>
+            <p className="mt-2 text-sm leading-6 text-[#8E9196]">
+              {canManageOrgUsers
+                ? "Sua conta administrativa não está vinculada a nenhuma loja no momento. Acesse Usuários e permissões para liberar os acessos."
+                : "Sua conta não possui lojas liberadas no momento. Solicite ao administrador da organização a liberação de acesso."}
+            </p>
+            {canManageOrgUsers && (
+              <Link
+                href="/admin/usuarios"
+                className="bg-primary hover:bg-primary-dark mt-5 inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white transition"
+              >
+                <Users className="h-4 w-4" />
+                Abrir Usuários e permissões
+              </Link>
+            )}
+          </div>
+        )}
       </div>
     </main>
   );

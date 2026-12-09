@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { SearchBar } from "@/components/shared/search-bar";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { requireAccess } from "@/lib/access";
+import { hasAccess, requireAccess } from "@/lib/access";
 import { formatCurrency } from "@/lib/utils";
 
 type Listing = {
@@ -23,16 +23,22 @@ type Listing = {
   ecommerce_product_images: { storage_path: string; is_primary: boolean }[];
 };
 export default async function EcommerceProductsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  await requireAccess("delivery.manage");
-  const { q = "" } = await searchParams;
-  const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
+  await requireAccess("ecommerce.manage", { unitType: "STORE_DELIVERY" });
+  const [{ q = "" }, supabase, { current }, canCreateProduct] = await Promise.all([
+    searchParams,
+    createClient(),
+    getBusinessUnitContext(),
+    hasAccess("product.create"),
+  ]);
   const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";
   let query = supabase
     .from("ecommerce_products")
     .select(
-      "id,display_name,slug,online_price,promotional_price,is_published,is_featured,products!inner(sku,sale_price),product_categories(name),ecommerce_product_images(storage_path,is_primary,removed_at)",
+      "id,display_name,slug,online_price,promotional_price,is_published,is_featured,products!inner(sku,sale_price,business_unit_id),product_categories(name),ecommerce_product_images(storage_path,is_primary,removed_at)",
     )
     .eq("business_unit_id", unitId)
+    .eq("products.business_unit_id", unitId)
+    .is("removed_at", null)
     .is("ecommerce_product_images.removed_at", null)
     .order("sort_order")
     .order("display_name");
@@ -46,13 +52,15 @@ export default async function EcommerceProductsPage({ searchParams }: { searchPa
         description="Somente itens publicados aparecem no site. O estoque continua vindo da unidade Loja Online & Delivery."
         action={
           <div className="flex gap-2">
-            <Link
-              href="/ecommerce/produtos/novo"
-              className="inline-flex h-10 items-center gap-2 rounded-lg border bg-white px-4 text-sm font-semibold"
-            >
-              <Plus className="h-4 w-4" />
-              Cadastrar produto
-            </Link>
+            {canCreateProduct && (
+              <Link
+                href="/ecommerce/produtos/novo?origem=ecommerce"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border bg-white px-4 text-sm font-semibold"
+              >
+                <Plus className="h-4 w-4" />
+                Cadastrar produto
+              </Link>
+            )}
             <Link
               href="/ecommerce"
               className="bg-primary inline-flex h-10 items-center rounded-lg px-4 text-sm font-semibold text-white"

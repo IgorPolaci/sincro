@@ -26,11 +26,13 @@ function resolveFallbackHref(pathname: string | null) {
 
 export function BackButton({
   fallbackHref,
+  preferFallback = false,
   tone = "dark",
   iconOnly = false,
   className,
 }: {
   fallbackHref?: string;
+  preferFallback?: boolean;
   tone?: "dark" | "light";
   iconOnly?: boolean;
   className?: string;
@@ -40,7 +42,7 @@ export function BackButton({
   const targetFallback = fallbackHref ?? resolveFallbackHref(pathname);
 
   function handleBack() {
-    if (typeof window !== "undefined" && window.history.length > 1) {
+    if (!preferFallback && typeof window !== "undefined" && window.history.length > 1) {
       router.back();
       return;
     }

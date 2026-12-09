@@ -29,7 +29,7 @@ export default async function MonitoringPage({
 }: {
   searchParams: Promise<{ tecnico?: string }>;
 }) {
-  await requireAccess("service_order.view");
+  await requireAccess("monitoring.view", { unitType: "TECHNICAL_ASSISTANCE" });
 
   const [supabase, { current }, grantedPermissions, resolvedParams] = await Promise.all([
     createClient(),

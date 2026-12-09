@@ -1,7 +1,8 @@
 "use client";
 
-import { FormEvent, useActionState, useState, useTransition } from "react";
+import { FormEvent, useActionState, useRef, useState, useTransition } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import {
   createEcommerceCategory,
   createEcommerceOption,
@@ -12,9 +13,12 @@ import {
   saveStoreAsset,
   saveProductSuggestion,
   toggleEcommerceEntity,
+  type EcommerceFieldErrors,
   type EcommerceState,
 } from "./actions";
 import { createClient } from "@/lib/supabase/client";
+import { normalizeProductSlug, suggestProductSlug } from "@/lib/slug";
+import { ecommerceProductSchema, extractZodFieldErrors } from "@/lib/validations/ecommerce";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -85,36 +89,163 @@ export function ProductSuggestionsForm({
   );
 }
 
+const EDIT_FIELD_FOCUS_ORDER = [
+  "displayName",
+  "slug",
+  "categoryId",
+  "sortOrder",
+  "onlinePrice",
+  "promotionalPrice",
+  "promotionStartsAt",
+  "promotionEndsAt",
+  "maxPerOrder",
+  "seoTitle",
+  "shortDescription",
+  "description",
+  "seoDescription",
+] as const;
+
 export function EcommerceProductForm({ listing, categories }: { listing: Listing; categories: Category[] }) {
-  const [state, action, pending] = useActionState(saveEcommerceProduct, initial);
+  const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [pending, startTransition] = useTransition();
+  const [displayName, setDisplayName] = useState(listing.display_name);
+  const [slug, setSlug] = useState(listing.slug);
+  const [state, setState] = useState<EcommerceState>({});
+
+  const fieldErrors: EcommerceFieldErrors = state.fieldErrors ?? {};
+  const normalizedSlugPreview = normalizeProductSlug(slug);
+  const showSlugNormalizedPreview = slug.trim() !== "" && normalizedSlugPreview !== slug.trim();
+
+  function focusFirstInvalidField(errors: EcommerceFieldErrors) {
+    const firstKey =
+      EDIT_FIELD_FOCUS_ORDER.find((field) => Boolean(errors[field])) ?? Object.keys(errors)[0];
+    if (firstKey) {
+      formRef.current?.querySelector<HTMLElement>(`[name="${firstKey}"]`)?.focus();
+    }
+  }
+
+  function clearFieldError(fieldName: string) {
+    setState((current) => {
+      if (!current.fieldErrors?.[fieldName]) return current;
+      const nextErrors = { ...current.fieldErrors };
+      delete nextErrors[fieldName];
+      return { ...current, fieldErrors: nextErrors };
+    });
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+
+    const formData = new FormData(event.currentTarget);
+    const parsed = ecommerceProductSchema.safeParse({
+      ...Object.fromEntries(formData),
+      isPublished: formData.get("isPublished") === "on",
+      isFeatured: formData.get("isFeatured") === "on",
+      availableForDelivery: formData.get("availableForDelivery") === "on",
+      availableForPickup: formData.get("availableForPickup") === "on",
+    });
+
+    if (!parsed.success) {
+      const extracted = extractZodFieldErrors(parsed.error);
+      setState(extracted);
+      focusFirstInvalidField(extracted.fieldErrors);
+      return;
+    }
+
+    startTransition(async () => {
+      const result = await saveEcommerceProduct({}, formData);
+      setState(result);
+      if (result.error) {
+        if (result.fieldErrors) {
+          focusFirstInvalidField(result.fieldErrors);
+        }
+        return;
+      }
+      if (slug.trim() === "") {
+        setSlug(suggestProductSlug(displayName));
+      } else if (normalizedSlugPreview) {
+        setSlug(normalizedSlugPreview);
+      }
+      router.refresh();
+    });
+  }
+
   return (
-    <form action={action} className="space-y-6">
+    <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-6">
       <input type="hidden" name="listingId" value={listing.id} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field name="displayName" label="Nome exibido" defaultValue={listing.display_name} />
-        <Field name="slug" label="Endereço do produto" defaultValue={listing.slug} />
-        <label className="text-sm font-medium">
-          Categoria
-          <select
-            name="categoryId"
-            defaultValue={listing.category_id ?? ""}
-            className="mt-2 h-10 w-full rounded-lg border bg-white px-3"
-          >
-            <option value="">Sem categoria</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Field name="sortOrder" label="Ordem de exibição" type="number" defaultValue={listing.sort_order} />
+        <Field
+          name="displayName"
+          label="Nome exibido"
+          value={displayName}
+          onChange={(event) => {
+            setDisplayName(event.target.value);
+            clearFieldError("displayName");
+          }}
+          error={fieldErrors.displayName}
+        />
+        <div>
+          <Field
+            name="slug"
+            label="Endereço do produto"
+            value={slug}
+            onChange={(event) => {
+              setSlug(event.target.value);
+              clearFieldError("slug");
+            }}
+            error={fieldErrors.slug}
+          />
+          {showSlugNormalizedPreview && (
+            <p className="text-muted mt-1 text-xs">
+              {normalizedSlugPreview
+                ? `Será salvo como: /${normalizedSlugPreview}`
+                : "Informe ao menos 2 letras ou números para formar o endereço."}
+            </p>
+          )}
+          {!slug.trim() && (
+            <p className="text-muted mt-1 text-xs">
+              Se ficar vazio ao salvar, será gerado pelo nome exibido.
+            </p>
+          )}
+        </div>
+        <div>
+          <label className="text-sm font-medium">
+            Categoria
+            <select
+              name="categoryId"
+              defaultValue={listing.category_id ?? ""}
+              onChange={() => clearFieldError("categoryId")}
+              aria-invalid={Boolean(fieldErrors.categoryId)}
+              className="mt-2 h-10 w-full rounded-lg border bg-white px-3"
+            >
+              <option value="">Sem categoria</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <FieldErrorMessage message={fieldErrors.categoryId} />
+        </div>
+        <Field
+          name="sortOrder"
+          label="Ordem de exibição"
+          type="number"
+          defaultValue={listing.sort_order}
+          onChange={() => clearFieldError("sortOrder")}
+          error={fieldErrors.sortOrder}
+        />
         <Field
           name="onlinePrice"
           label="Preço online"
           type="number"
           step="0.01"
           defaultValue={listing.online_price ?? ""}
+          onChange={() => clearFieldError("onlinePrice")}
+          error={fieldErrors.onlinePrice}
         />
         <Field
           name="promotionalPrice"
@@ -122,18 +253,24 @@ export function EcommerceProductForm({ listing, categories }: { listing: Listing
           type="number"
           step="0.01"
           defaultValue={listing.promotional_price ?? ""}
+          onChange={() => clearFieldError("promotionalPrice")}
+          error={fieldErrors.promotionalPrice}
         />
         <Field
           name="promotionStartsAt"
           label="Início da promoção"
           type="datetime-local"
           defaultValue={toLocalDate(listing.promotion_starts_at)}
+          onChange={() => clearFieldError("promotionStartsAt")}
+          error={fieldErrors.promotionStartsAt}
         />
         <Field
           name="promotionEndsAt"
           label="Fim da promoção"
           type="datetime-local"
           defaultValue={toLocalDate(listing.promotion_ends_at)}
+          onChange={() => clearFieldError("promotionEndsAt")}
+          error={fieldErrors.promotionEndsAt}
         />
         <Field
           name="maxPerOrder"
@@ -141,36 +278,56 @@ export function EcommerceProductForm({ listing, categories }: { listing: Listing
           type="number"
           step="0.001"
           defaultValue={listing.max_per_order ?? ""}
+          onChange={() => clearFieldError("maxPerOrder")}
+          error={fieldErrors.maxPerOrder}
         />
-        <Field name="seoTitle" label="Título para busca" defaultValue={listing.seo_title ?? ""} />
+        <Field
+          name="seoTitle"
+          label="Título para busca"
+          defaultValue={listing.seo_title ?? ""}
+          onChange={() => clearFieldError("seoTitle")}
+          error={fieldErrors.seoTitle}
+        />
       </div>
-      <label className="block text-sm font-medium">
-        Descrição curta
-        <textarea
-          name="shortDescription"
-          defaultValue={listing.short_description ?? ""}
-          maxLength={300}
-          className="mt-2 min-h-20 w-full rounded-lg border p-3 text-sm"
-        />
-      </label>
-      <label className="block text-sm font-medium">
-        Descrição completa
-        <textarea
-          name="description"
-          defaultValue={listing.description ?? ""}
-          maxLength={5000}
-          className="mt-2 min-h-32 w-full rounded-lg border p-3 text-sm"
-        />
-      </label>
-      <label className="block text-sm font-medium">
-        Descrição para mecanismos de busca
-        <textarea
-          name="seoDescription"
-          defaultValue={listing.seo_description ?? ""}
-          maxLength={170}
-          className="mt-2 min-h-20 w-full rounded-lg border p-3 text-sm"
-        />
-      </label>
+      <div>
+        <label className="block text-sm font-medium">
+          Descrição curta
+          <textarea
+            name="shortDescription"
+            defaultValue={listing.short_description ?? ""}
+            maxLength={300}
+            onChange={() => clearFieldError("shortDescription")}
+            className="mt-2 min-h-20 w-full rounded-lg border p-3 text-sm"
+          />
+        </label>
+        <FieldErrorMessage message={fieldErrors.shortDescription} />
+      </div>
+      <div>
+        <label className="block text-sm font-medium">
+          Descrição pública (vitrine)
+          <textarea
+            name="description"
+            defaultValue={listing.description ?? ""}
+            maxLength={5000}
+            onChange={() => clearFieldError("description")}
+            className="mt-2 min-h-32 w-full rounded-lg border p-3 text-sm"
+          />
+        </label>
+        <FieldErrorMessage message={fieldErrors.description} />
+      </div>
+      <div>
+        <label className="block text-sm font-medium">
+          Descrição para mecanismos de busca
+          <textarea
+            name="seoDescription"
+            defaultValue={listing.seo_description ?? ""}
+            maxLength={170}
+            onChange={() => clearFieldError("seoDescription")}
+            className="mt-2 min-h-20 w-full rounded-lg border p-3 text-sm"
+          />
+        </label>
+        <FieldErrorMessage message={fieldErrors.seoDescription} />
+      </div>
       <div className="flex flex-wrap gap-5">
         {[
           ["isPublished", "Publicado no site", listing.is_published],
@@ -490,18 +647,44 @@ function Field({
   type = "text",
   step,
   defaultValue,
+  value,
+  onChange,
+  error,
 }: {
   name: string;
   label: string;
   type?: string;
   step?: string;
   defaultValue?: string | number;
+  value?: string;
+  onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  error?: string;
 }) {
   return (
-    <label className="block text-sm font-medium">
-      {label}
-      <Input name={name} className="mt-2" type={type} step={step} defaultValue={defaultValue} />
-    </label>
+    <div>
+      <label className="block text-sm font-medium">
+        {label}
+        <Input
+          name={name}
+          className={`mt-2 ${error ? "border-red-500 focus-visible:ring-red-500" : ""}`}
+          type={type}
+          step={step}
+          defaultValue={value === undefined ? defaultValue : undefined}
+          value={value}
+          onChange={onChange}
+          aria-invalid={Boolean(error)}
+        />
+      </label>
+      <FieldErrorMessage message={error} />
+    </div>
+  );
+}
+function FieldErrorMessage({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <span role="alert" className="mt-1 block text-xs text-red-600">
+      {message}
+    </span>
   );
 }
 function Feedback({ state }: { state: EcommerceState }) {

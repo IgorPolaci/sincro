@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { hasAccess, isOrgAdmin } from "@/lib/access";
+import { hasOrgPermission, isOrgAdmin } from "@/lib/access";
 import { getSessionProfile } from "@/lib/auth";
+import type { Json } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import {
   archiveUserSchema,
@@ -12,23 +13,24 @@ import {
   updateUserSchema,
   type ChangePasswordInput,
   type CreateUserInput,
+  type StoreAccessInput,
   type UpdateUserInput,
 } from "./schema";
 
 export type UserActionResult = { ok: true; profileId?: string } | { ok: false; error: string };
 
-async function ensureAdminActor(): Promise<{ profileId: string } | { error: string }> {
+async function ensureAdminActor(): Promise<{ profileId: string; organizationId: string } | { error: string }> {
   const [profile, admin, canManage] = await Promise.all([
     getSessionProfile(),
     isOrgAdmin(),
-    hasAccess("user.manage"),
+    hasOrgPermission("user.manage"),
   ]);
 
   if (!profile?.active || profile.deleted_at || !admin || !canManage) {
-    return { error: "Acesso negado. Apenas administradores podem gerenciar usuários." };
+    return { error: "Acesso negado. Apenas administradores autorizados podem gerenciar usuários." };
   }
 
-  return { profileId: profile.id };
+  return { profileId: profile.id, organizationId: profile.organization_id };
 }
 
 async function readEdgeFunctionError(error: unknown, fallback: string): Promise<string> {
@@ -57,7 +59,10 @@ function mapRpcErrorMessage(message: string | undefined, fallback: string): stri
     return "A organização precisa manter ao menos um administrador ativo.";
   }
   if (normalized.includes("ambiente operacional")) {
-    return "Selecione ao menos um ambiente operacional válido.";
+    return "Há uma loja selecionada que não pertence à organização ou está inativa.";
+  }
+  if (normalized.includes("técnico é exclusivo")) {
+    return "O perfil Técnico é exclusivo da Assistência Técnica.";
   }
   if (normalized.includes("já existe um usuário")) {
     return "Já existe um usuário cadastrado com este e-mail.";
@@ -72,10 +77,49 @@ function mapRpcErrorMessage(message: string | undefined, fallback: string): stri
 }
 
 function revalidateUsersRoutes(profileId?: string): void {
-  revalidatePath("/configuracoes/usuarios");
+  revalidatePath("/", "layout");
+  revalidatePath("/selecionar-negocio");
+  revalidatePath("/admin/usuarios");
   if (profileId) {
-    revalidatePath(`/configuracoes/usuarios/${profileId}`);
+    revalidatePath(`/admin/usuarios/${profileId}`);
   }
+}
+
+async function validateStoreAccessesForOrg(
+  storeAccesses: readonly StoreAccessInput[],
+): Promise<string | null> {
+  if (storeAccesses.length === 0) return null;
+
+  const supabase = await createClient();
+  const { data: units, error } = await supabase
+    .from("business_units")
+    .select("id,type,active")
+    .eq("active", true);
+
+  if (error || !units) {
+    return "Não foi possível validar os negócios da organização.";
+  }
+
+  const unitTypeById = new Map(units.map((unit) => [unit.id, unit.type]));
+  for (const access of storeAccesses) {
+    const unitType = unitTypeById.get(access.businessUnitId);
+    if (!unitType) {
+      return "Há uma loja selecionada inválida ou inativa nesta organização.";
+    }
+    if (access.roleCode === "TECNICO" && unitType !== "TECHNICAL_ASSISTANCE") {
+      return "O perfil Técnico é exclusivo da Assistência Técnica.";
+    }
+  }
+
+  return null;
+}
+
+function toStoreAccessJson(storeAccesses: readonly StoreAccessInput[]): Json {
+  return storeAccesses.map((access) => ({
+    business_unit_id: access.businessUnitId,
+    role_code: access.roleCode,
+    overrides: access.overrides,
+  })) as unknown as Json;
 }
 
 export async function createUserAction(input: CreateUserInput): Promise<UserActionResult> {
@@ -87,6 +131,11 @@ export async function createUserAction(input: CreateUserInput): Promise<UserActi
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados do usuário inválidos." };
   }
 
+  const unitError = await validateStoreAccessesForOrg(parsed.data.storeAccesses);
+  if (unitError) {
+    return { ok: false, error: unitError };
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase.functions.invoke<{ profileId?: string; error?: string }>("admin-users", {
     body: {
@@ -94,23 +143,22 @@ export async function createUserAction(input: CreateUserInput): Promise<UserActi
       name: parsed.data.name,
       email: parsed.data.email,
       phone: parsed.data.phone || null,
-      roleCode: parsed.data.roleCode,
-      unitIds: parsed.data.unitIds,
-      overrides: parsed.data.overrides,
+      isOrgAdmin: parsed.data.isOrgAdmin,
+      storeAccesses: parsed.data.storeAccesses,
       password: parsed.data.password,
       mustChangePassword: parsed.data.mustChangePassword,
     },
   });
 
-  if (error) {
-    return { ok: false, error: await readEdgeFunctionError(error, "Não foi possível cadastrar o usuário.") };
-  }
-  if (data?.error) {
-    return { ok: false, error: data.error };
+  if (error || data?.error || !data?.profileId) {
+    return {
+      ok: false,
+      error: data?.error ?? (await readEdgeFunctionError(error, "Não foi possível cadastrar o usuário.")),
+    };
   }
 
-  revalidateUsersRoutes(data?.profileId);
-  return { ok: true, profileId: data?.profileId };
+  revalidateUsersRoutes(data.profileId);
+  return { ok: true, profileId: data.profileId };
 }
 
 export async function updateUserAction(input: UpdateUserInput): Promise<UserActionResult> {
@@ -122,48 +170,78 @@ export async function updateUserAction(input: UpdateUserInput): Promise<UserActi
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados do usuário inválidos." };
   }
 
+  const unitError = await validateStoreAccessesForOrg(parsed.data.storeAccesses);
+  if (unitError) {
+    return { ok: false, error: unitError };
+  }
+
   const supabase = await createClient();
-  const { data: currentProfile } = await supabase
+  const { data: currentProfile, error: fetchError } = await supabase
     .from("profiles")
-    .select("email,deleted_at")
+    .select("id,email")
     .eq("id", parsed.data.profileId)
     .maybeSingle();
 
-  if (!currentProfile || currentProfile.deleted_at) {
-    return { ok: false, error: "Usuário não encontrado ou arquivado." };
+  if (fetchError || !currentProfile) {
+    return { ok: false, error: "Usuário não encontrado na organização." };
   }
 
-  if (currentProfile.email.toLowerCase() !== parsed.data.email) {
+  const previousEmail = currentProfile.email.toLowerCase();
+  const nextEmail = parsed.data.email.toLowerCase();
+  let emailUpdated = false;
+
+  if (previousEmail !== nextEmail) {
     const { data: emailData, error: emailError } = await supabase.functions.invoke<{ ok?: boolean; error?: string }>(
       "admin-users",
       {
         body: {
           action: "update_email",
           profileId: parsed.data.profileId,
-          email: parsed.data.email,
+          email: nextEmail,
         },
       },
     );
 
-    if (emailError) {
-      return { ok: false, error: await readEdgeFunctionError(emailError, "Não foi possível atualizar o e-mail.") };
+    if (emailError || emailData?.error) {
+      return {
+        ok: false,
+        error: emailData?.error ?? (await readEdgeFunctionError(emailError, "Não foi possível atualizar o e-mail.")),
+      };
     }
-    if (emailData?.error) {
-      return { ok: false, error: emailData.error };
-    }
+    emailUpdated = true;
   }
 
-  const { error: rpcError } = await supabase.rpc("admin_update_profile", {
+  const { error: rpcError } = await supabase.rpc("admin_update_profile_v2", {
     p_profile_id: parsed.data.profileId,
     p_name: parsed.data.name,
-    p_phone: parsed.data.phone || null,
-    p_role_code: parsed.data.roleCode,
-    p_unit_ids: parsed.data.unitIds,
-    p_overrides: parsed.data.overrides,
+    p_phone: parsed.data.phone ?? "",
+    p_is_org_admin: parsed.data.isOrgAdmin,
+    p_store_accesses: toStoreAccessJson(parsed.data.storeAccesses),
   });
 
   if (rpcError) {
-    return { ok: false, error: mapRpcErrorMessage(rpcError.message, "Não foi possível salvar as alterações.") };
+    let compensationNote = "";
+    if (emailUpdated) {
+      const { data: rollbackData, error: rollbackError } = await supabase.functions.invoke<{
+        ok?: boolean;
+        error?: string;
+      }>("admin-users", {
+        body: {
+          action: "update_email",
+          profileId: parsed.data.profileId,
+          email: previousEmail,
+        },
+      });
+      compensationNote =
+        !rollbackError && !rollbackData?.error
+          ? " O e-mail anterior foi restaurado automaticamente."
+          : " Atenção: o e-mail foi alterado antes da falha e não pôde ser revertido automaticamente.";
+    }
+
+    return {
+      ok: false,
+      error: `${mapRpcErrorMessage(rpcError.message, "Não foi possível salvar os dados e acessos do usuário.")}${compensationNote}`,
+    };
   }
 
   revalidateUsersRoutes(parsed.data.profileId);
@@ -176,7 +254,7 @@ export async function changeUserPasswordAction(input: ChangePasswordInput): Prom
 
   const parsed = changePasswordSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Senha inválida." };
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados da senha inválidos." };
   }
 
   const supabase = await createClient();
@@ -189,11 +267,11 @@ export async function changeUserPasswordAction(input: ChangePasswordInput): Prom
     },
   });
 
-  if (error) {
-    return { ok: false, error: await readEdgeFunctionError(error, "Não foi possível alterar a senha.") };
-  }
-  if (data?.error) {
-    return { ok: false, error: data.error };
+  if (error || data?.error) {
+    return {
+      ok: false,
+      error: data?.error ?? (await readEdgeFunctionError(error, "Não foi possível redefinir a senha.")),
+    };
   }
 
   revalidateUsersRoutes(parsed.data.profileId);
@@ -206,7 +284,7 @@ export async function setUserActiveAction(profileId: string, active: boolean): P
 
   const parsed = toggleUserStatusSchema.safeParse({ profileId, active });
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Requisição inválida." };
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Parâmetros inválidos." };
   }
 
   const supabase = await createClient();
@@ -218,11 +296,11 @@ export async function setUserActiveAction(profileId: string, active: boolean): P
     },
   });
 
-  if (error) {
-    return { ok: false, error: await readEdgeFunctionError(error, "Não foi possível alterar o status do usuário.") };
-  }
-  if (data?.error) {
-    return { ok: false, error: data.error };
+  if (error || data?.error) {
+    return {
+      ok: false,
+      error: data?.error ?? (await readEdgeFunctionError(error, "Não foi possível atualizar o status da conta.")),
+    };
   }
 
   revalidateUsersRoutes(parsed.data.profileId);
@@ -235,7 +313,7 @@ export async function archiveUserAction(profileId: string, archived: boolean): P
 
   const parsed = archiveUserSchema.safeParse({ profileId, archived });
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Requisição inválida." };
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Parâmetros inválidos." };
   }
 
   const supabase = await createClient();
@@ -246,17 +324,11 @@ export async function archiveUserAction(profileId: string, archived: boolean): P
     },
   });
 
-  if (error) {
+  if (error || data?.error) {
     return {
       ok: false,
-      error: await readEdgeFunctionError(
-        error,
-        parsed.data.archived ? "Não foi possível arquivar o usuário." : "Não foi possível restaurar o usuário.",
-      ),
+      error: data?.error ?? (await readEdgeFunctionError(error, "Não foi possível alterar o arquivamento da conta.")),
     };
-  }
-  if (data?.error) {
-    return { ok: false, error: data.error };
   }
 
   revalidateUsersRoutes(parsed.data.profileId);

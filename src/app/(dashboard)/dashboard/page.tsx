@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   Activity,
   ArrowRight,
@@ -8,9 +9,9 @@ import {
   FileText,
   MessageCircleMore,
   Package,
-  Settings,
   ShieldAlert,
   ShoppingBag,
+  SlidersHorizontal,
   Store,
   Tv,
   Users,
@@ -24,7 +25,12 @@ import { createClient } from "@/lib/supabase/server";
 import { getMyPermissions } from "@/lib/access";
 import { MH_BRAND } from "@/lib/brand";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { canAccessRoute, hasPermissionRequirement } from "@/lib/route-access";
+import {
+  canAccessRoute,
+  getFirstAllowedRoute,
+  hasDashboardWidgetsAccess,
+  hasPermissionRequirement,
+} from "@/lib/route-access";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 export const metadata = { title: "Dashboard" };
@@ -34,20 +40,52 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<{ acesso?: string }>;
 }) {
-  const [supabase, { current }, grantedPermissions, resolvedSearchParams] = await Promise.all([
+  const [supabase, { current, hadRevokedSelection }, resolvedSearchParams] = await Promise.all([
     createClient(),
     getBusinessUnitContext(),
-    getMyPermissions(),
     searchParams,
   ]);
-  const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";
+  if (!current) {
+    redirect(hadRevokedSelection ? "/selecionar-negocio?motivo=unidade-revogada" : "/selecionar-negocio");
+  }
+
+  const grantedPermissions = await getMyPermissions(current.id);
+  const accessDenied = resolvedSearchParams?.acesso === "negado";
+  const hasWidgets = hasDashboardWidgetsAccess(current.type, grantedPermissions);
+  if (!hasWidgets) {
+    const firstAllowed = getFirstAllowedRoute(current.type, grantedPermissions);
+    if (firstAllowed) {
+      redirect(accessDenied ? `${firstAllowed}?acesso=negado` : firstAllowed);
+    }
+    return (
+      <div className="mx-auto max-w-xl py-12">
+        <div className="rounded-2xl border border-white/10 bg-[#161b22] p-8 text-center text-slate-200">
+          <ShieldAlert className="mx-auto h-10 w-10 text-amber-400" />
+          <h1 className="mt-4 text-xl font-bold text-white">Sem permissões nesta loja</h1>
+          <p className="mt-2 text-sm text-slate-400">
+            Seu usuário está vinculado a {current.name}, mas não possui módulos liberados nesta unidade no momento.
+          </p>
+          <Link
+            href="/selecionar-negocio"
+            className="mt-6 inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white"
+          >
+            Voltar para seleção de negócios
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const unitId = current.id;
   const today = new Date().toISOString().slice(0, 10);
   const month = `${today.slice(0, 7)}-01`;
-  const deliveryMode = current?.type === "STORE_DELIVERY";
+  const deliveryMode = current.type === "STORE_DELIVERY";
   const canViewRevenue = hasPermissionRequirement(grantedPermissions, ["finance.view", "report.view"]);
   const canViewAudit = hasPermissionRequirement(grantedPermissions, "audit.view");
   const canViewServiceOrders = hasPermissionRequirement(grantedPermissions, "service_order.view");
-  const accessDenied = resolvedSearchParams?.acesso === "negado";
+  const canViewDeliveryOrders = hasPermissionRequirement(grantedPermissions, "delivery.view");
+  const canViewMonitoring = canAccessRoute("/monitoramento", grantedPermissions, current.type);
+  const canViewTvMode = canAccessRoute("/tv", grantedPermissions, current.type);
 
   const [
     profileIdResult,
@@ -69,22 +107,28 @@ export default async function DashboardPage({
           .order("created_at", { ascending: false })
           .limit(6)
       : Promise.resolve({ data: [] }),
-    supabase
-      .from("service_orders")
-      .select("service_order_statuses!inner(code)", { count: "exact", head: true })
-      .eq("business_unit_id", unitId)
-      .not("service_order_statuses.code", "in", '("FECHADO","CANCELADO","ESTORNADO")'),
-    supabase
-      .from("service_orders")
-      .select("service_order_statuses!inner(code)", { count: "exact", head: true })
-      .eq("business_unit_id", unitId)
-      .eq("service_order_statuses.code", "AGUARDANDO_RETIRADA"),
-    supabase
-      .from("online_orders")
-      .select("*", { count: "exact", head: true })
-      .eq("business_unit_id", unitId)
-      .in("status", ["NEW", "CONFIRMED", "PREPARING", "READY", "OUT_FOR_DELIVERY"]),
-    canViewRevenue
+    !deliveryMode && canViewServiceOrders
+      ? supabase
+          .from("service_orders")
+          .select("service_order_statuses!inner(code)", { count: "exact", head: true })
+          .eq("business_unit_id", unitId)
+          .not("service_order_statuses.code", "in", '("FECHADO","CANCELADO","ESTORNADO")')
+      : Promise.resolve({ count: 0 }),
+    !deliveryMode && canViewServiceOrders
+      ? supabase
+          .from("service_orders")
+          .select("service_order_statuses!inner(code)", { count: "exact", head: true })
+          .eq("business_unit_id", unitId)
+          .eq("service_order_statuses.code", "AGUARDANDO_RETIRADA")
+      : Promise.resolve({ count: 0 }),
+    deliveryMode && canViewDeliveryOrders
+      ? supabase
+          .from("online_orders")
+          .select("*", { count: "exact", head: true })
+          .eq("business_unit_id", unitId)
+          .in("status", ["NEW", "CONFIRMED", "PREPARING", "READY", "OUT_FOR_DELIVERY"])
+      : Promise.resolve({ count: 0 }),
+    deliveryMode && canViewRevenue
       ? supabase
           .from("online_orders")
           .select("total")
@@ -92,7 +136,7 @@ export default async function DashboardPage({
           .eq("status", "DELIVERED")
           .gte("delivered_at", today)
       : Promise.resolve({ data: [] }),
-    canViewRevenue
+    deliveryMode && canViewRevenue
       ? supabase
           .from("online_orders")
           .select("total")
@@ -100,7 +144,7 @@ export default async function DashboardPage({
           .eq("status", "DELIVERED")
           .gte("delivered_at", month)
       : Promise.resolve({ data: [] }),
-    canViewRevenue
+    deliveryMode && canViewRevenue
       ? supabase
           .from("sales")
           .select("total")
@@ -108,7 +152,7 @@ export default async function DashboardPage({
           .eq("status", "COMPLETED")
           .gte("created_at", today)
       : Promise.resolve({ data: [] }),
-    canViewRevenue
+    deliveryMode && canViewRevenue
       ? supabase
           .from("sales")
           .select("total")
@@ -116,7 +160,7 @@ export default async function DashboardPage({
           .eq("status", "COMPLETED")
           .gte("created_at", month)
       : Promise.resolve({ data: [] }),
-    canViewRevenue
+    !deliveryMode && canViewRevenue
       ? supabase
           .from("service_orders")
           .select("total,service_order_statuses!inner(code)")
@@ -152,22 +196,26 @@ export default async function DashboardPage({
 
   if (!deliveryMode) {
     const assistanceMetrics = [
-      {
-        label: "O.S. em aberto",
-        value: String(openCount),
-        icon: Wrench,
-        href: "/ordens-de-servico",
-        pulse: openCount > 0,
-        silverAccent: false,
-      },
-      {
-        label: "Aguardando retirada",
-        value: String(readyCount),
-        icon: Clock3,
-        href: "/ordens-de-servico?status=AGUARDANDO_RETIRADA",
-        pulse: false,
-        silverAccent: true,
-      },
+      ...(canViewServiceOrders
+        ? [
+            {
+              label: "O.S. em aberto",
+              value: String(openCount),
+              icon: Wrench,
+              href: "/ordens-de-servico",
+              pulse: openCount > 0,
+              silverAccent: false,
+            },
+            {
+              label: "Aguardando retirada",
+              value: String(readyCount),
+              icon: Clock3,
+              href: "/ordens-de-servico?status=AGUARDANDO_RETIRADA",
+              pulse: false,
+              silverAccent: true,
+            },
+          ]
+        : []),
       ...(canViewRevenue
         ? [
             {
@@ -187,12 +235,12 @@ export default async function DashboardPage({
         ["Nova O.S.", "/ordens-de-servico/nova", Wrench, "Inicie um novo atendimento"],
         ["Novo recibo", "/recibos/novo", FileText, "Emitir recibo de venda"],
         ["Clientes", "/clientes", Users, "Base de clientes"],
-        ["Produtos / Peças", "/produtos", Package, "Catálogo de peças e serviços"],
+        ["Produtos / Peças", "/produtos", Package, "Catálogo de peças e produtos"],
+        ["Serviços e valores", "/configuracoes/servicos", Wrench, "Catálogo e preços de serviços"],
         ["Estoque", "/estoque", Warehouse, "Saldos e movimentações"],
         ["Relatórios", "/relatorios", BarChart3, "Métricas e análises"],
-        ["Configurações", "/configuracoes", Settings, "Ajustes da plataforma"],
       ] as const
-    ).filter(([, href]) => canAccessRoute(href, grantedPermissions));
+    ).filter(([, href]) => canAccessRoute(href, grantedPermissions, current.type));
 
     return (
       <div className="space-y-4 text-slate-100">
@@ -242,23 +290,23 @@ export default async function DashboardPage({
             </div>
 
             <div className="relative flex flex-wrap items-center gap-2 lg:shrink-0">
-              {canViewServiceOrders && (
-                <>
-                  <Link
-                    href="/monitoramento"
-                    className="border-primary/40 bg-primary/15 text-primary hover:bg-primary/25 inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors"
-                  >
-                    <Activity className="h-3.5 w-3.5" />
-                    Painel de monitoramento
-                  </Link>
-                  <Link
-                    href="/tv"
-                    className="border-border bg-surface-elevated/80 text-foreground hover:border-primary/50 hover:text-primary inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors"
-                  >
-                    <Tv className="h-3.5 w-3.5" />
-                    Abrir modo TV
-                  </Link>
-                </>
+              {canViewMonitoring && (
+                <Link
+                  href="/monitoramento"
+                  className="border-primary/40 bg-primary/15 text-primary hover:bg-primary/25 inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors"
+                >
+                  <Activity className="h-3.5 w-3.5" />
+                  Painel de monitoramento
+                </Link>
+              )}
+              {canViewTvMode && (
+                <Link
+                  href="/tv"
+                  className="border-border bg-surface-elevated/80 text-foreground hover:border-primary/50 hover:text-primary inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors"
+                >
+                  <Tv className="h-3.5 w-3.5" />
+                  Abrir modo TV
+                </Link>
               )}
               <div className="hidden pl-2 lg:flex lg:items-center" aria-hidden="true">
                 <MhLogo variant="mark" size={48} priority className="drop-shadow-[0_6px_16px_rgba(211,34,42,0.45)]" />
@@ -350,13 +398,17 @@ export default async function DashboardPage({
   }
 
   const metrics = [
-    {
-      label: "Pedidos em andamento",
-      value: String(activeOrders.count ?? 0),
-      icon: ShoppingBag,
-      accent: "bg-amber-400/10 text-amber-400",
-      href: "/pedidos",
-    },
+    ...(canViewDeliveryOrders
+      ? [
+          {
+            label: "Pedidos em andamento",
+            value: String(activeOrders.count ?? 0),
+            icon: ShoppingBag,
+            accent: "bg-amber-400/10 text-amber-400",
+            href: "/pedidos",
+          },
+        ]
+      : []),
     ...(canViewRevenue
       ? [
           {
@@ -384,9 +436,9 @@ export default async function DashboardPage({
       ["Produtos", "/produtos", Package, "Catálogo e preços"],
       ["Estoque", "/estoque", Warehouse, "Saldos e movimentações"],
       ["Relatórios", "/relatorios", BarChart3, "Métricas e análises"],
-      ["Configurações", "/delivery/configuracoes", Settings, "Entrega, horários e cupons"],
+      ["Entrega e cupons", "/delivery/configuracoes", SlidersHorizontal, "Entrega, horários e cupons"],
     ] as const
-  ).filter(([, href]) => canAccessRoute(href, grantedPermissions));
+  ).filter(([, href]) => canAccessRoute(href, grantedPermissions, current.type));
 
   return (
     <div className="text-slate-100">

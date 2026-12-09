@@ -2,416 +2,603 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
-import { Check, Copy, Eye, EyeOff, KeyRound, RefreshCw, Save } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useState, useTransition } from "react";
+import {
+  Building2,
+  ChevronDown,
+  ChevronUp,
+  KeyRound,
+  Save,
+  ShieldAlert,
+  ShieldCheck,
+  Store,
+  Wrench,
+} from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import type { BusinessUnit } from "@/lib/business-units";
 import {
-  ROLE_DEFAULT_PERMISSIONS,
-  ROLE_LABELS,
-  SYSTEM_ROLE_CODES,
-  computeEffectivePermissions,
+  OPERATIONAL_ROLE_LABELS,
+  getAvailableRolesForUnit,
+  getDefaultPermissionsForStoreRole,
+  type AnyOperationalRoleCode,
   type Permission,
-  type SystemRoleCode,
 } from "@/lib/permission-catalog";
-import { createUserAction, updateUserAction } from "./actions";
-import { PasswordDialog } from "./password-dialog";
+import { changeUserPasswordAction, createUserAction, updateUserAction } from "./actions";
 import { PermissionMatrix } from "./permission-matrix";
-import type { OrganizationUserDetail } from "./queries";
-import {
-  computePermissionOverrides,
-  createUserSchema,
-  generateStrongPassword,
-  updateUserSchema,
-} from "./schema";
+import type { BusinessUnitOption, OrganizationUser } from "./queries";
+import { computeStorePermissionOverrides } from "./schema";
 
-type UserFormProps = {
-  mode: "create" | "edit";
-  units: BusinessUnit[];
-  user?: OrganizationUserDetail;
-  isSelf?: boolean;
-};
-
-function resolveInitialRole(roleCode?: string): SystemRoleCode {
-  if (roleCode === "ADMIN" || roleCode === "ATENDENTE" || roleCode === "TECNICO") {
-    return roleCode;
-  }
-  return "ATENDENTE";
+interface StoreDraftState {
+  enabled: boolean;
+  expanded: boolean;
+  roleCode: string;
+  effective: Set<Permission>;
 }
 
-export function UserForm({ mode, units, user, isSelf = false }: UserFormProps) {
-  const router = useRouter();
-  const initialRole = resolveInitialRole(user?.roleCode);
+function buildInitialStoreDrafts(
+  units: BusinessUnitOption[],
+  user?: OrganizationUser,
+): Record<string, StoreDraftState> {
+  const existingByUnit = new Map(user?.storeAccesses.map((access) => [access.businessUnitId, access]) ?? []);
+  const drafts: Record<string, StoreDraftState> = {};
 
-  const [name, setName] = useState(user?.name ?? "");
-  const [email, setEmail] = useState(user?.email ?? "");
-  const [phone, setPhone] = useState(user?.phone ?? "");
-  const [roleCode, setRoleCode] = useState<SystemRoleCode>(initialRole);
-  const [selectedUnitIds, setSelectedUnitIds] = useState<string[]>(() =>
-    user ? user.unitIds : units.map((unit) => unit.id),
-  );
-  const [effectivePermissions, setEffectivePermissions] = useState<Permission[]>(() =>
-    computeEffectivePermissions({
-      roleCode: initialRole,
-      overrides: user?.overrides ?? [],
-    }),
-  );
-
-  // Campos exclusivos de criação
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [mustChangePassword, setMustChangePassword] = useState(true);
-  const [copied, setCopied] = useState(false);
-
-  // Modal de troca de senha no modo edição
-  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: "error" | "success"; message: string } | null>(null);
-  const [isPending, startTransition] = useTransition();
-
-  const effectiveSet = useMemo(() => new Set<Permission>(effectivePermissions), [effectivePermissions]);
-
-  function handleRoleChange(nextRole: SystemRoleCode) {
-    setRoleCode(nextRole);
-    setEffectivePermissions([...ROLE_DEFAULT_PERMISSIONS[nextRole]]);
-  }
-
-  function handleToggleUnit(unitId: string, checked: boolean) {
-    setSelectedUnitIds((current) => {
-      if (checked) {
-        return current.includes(unitId) ? current : [...current, unitId];
+  for (const unit of units) {
+    const existing = existingByUnit.get(unit.id);
+    if (existing) {
+      const defaults = getDefaultPermissionsForStoreRole(existing.roleCode, unit.type);
+      const effective = new Set<Permission>(defaults);
+      for (const [code, granted] of Object.entries(existing.overrides)) {
+        if (granted === true) effective.add(code as Permission);
+        if (granted === false) effective.delete(code as Permission);
       }
-      return current.filter((id) => id !== unitId);
-    });
-  }
 
-  function handleToggleMatrixItem(codes: readonly Permission[], checked: boolean) {
-    if (roleCode === "ADMIN") return;
-    setEffectivePermissions((current) => {
-      const next = new Set<Permission>(current);
-      for (const code of codes) {
-        if (checked) {
-          next.add(code);
-        } else {
-          next.delete(code);
-        }
-      }
-      return Array.from(next);
-    });
-  }
-
-  function handleRestoreDefaults() {
-    setEffectivePermissions([...ROLE_DEFAULT_PERMISSIONS[roleCode]]);
-  }
-
-  function handleGeneratePassword() {
-    setPassword(generateStrongPassword());
-    setShowPassword(true);
-    setCopied(false);
-  }
-
-  async function handleCopyPassword() {
-    if (!password) return;
-    try {
-      await navigator.clipboard.writeText(password);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setFeedback({ type: "error", message: "Não foi possível copiar a senha." });
+      drafts[unit.id] = {
+        enabled: true,
+        expanded: true,
+        roleCode: existing.roleCode,
+        effective,
+      };
+    } else {
+      const defaultRole = "ATENDENTE";
+      drafts[unit.id] = {
+        enabled: false,
+        expanded: false,
+        roleCode: defaultRole,
+        effective: new Set(getDefaultPermissionsForStoreRole(defaultRole, unit.type)),
+      };
     }
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  return drafts;
+}
+
+export function UserForm({
+  mode,
+  units,
+  user,
+  isSelf = false,
+}: {
+  mode: "create" | "edit";
+  units: BusinessUnitOption[];
+  user?: OrganizationUser;
+  isSelf?: boolean;
+}) {
+  const router = useRouter();
+  const [name, setName] = useState(user?.name ?? "");
+  const [email, setEmail] = useState(user?.email ?? "");
+  const [phone, setPhone] = useState(user?.phone ?? "");
+  const [password, setPassword] = useState("");
+  const [mustChangePassword, setMustChangePassword] = useState(true);
+  const [isOrgAdmin, setIsOrgAdmin] = useState(user?.isOrgAdmin ?? false);
+  const [storeDrafts, setStoreDrafts] = useState<Record<string, StoreDraftState>>(() =>
+    buildInitialStoreDrafts(units, user),
+  );
+
+  const [newPassword, setNewPassword] = useState("");
+  const [resetMustChange, setResetMustChange] = useState(true);
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [passwordFeedback, setPasswordFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+
+  const [isSaving, startSaving] = useTransition();
+  const [isChangingPassword, startChangingPassword] = useTransition();
+
+  const initialEnabledUnitIds = new Set(user?.storeAccesses.map((access) => access.businessUnitId) ?? []);
+
+  function updateStoreDraft(unitId: string, updater: (prev: StoreDraftState) => StoreDraftState) {
+    setStoreDrafts((prev) => {
+      const current = prev[unitId];
+      if (!current) return prev;
+      return { ...prev, [unitId]: updater(current) };
+    });
+  }
+
+  function handleToggleStoreEnabled(unit: BusinessUnitOption, enabled: boolean) {
+    updateStoreDraft(unit.id, (prev) => ({
+      ...prev,
+      enabled,
+      expanded: enabled ? true : prev.expanded,
+    }));
+  }
+
+  function handleChangeStoreRole(unit: BusinessUnitOption, nextRole: string) {
+    updateStoreDraft(unit.id, (prev) => ({
+      ...prev,
+      roleCode: nextRole,
+      effective: new Set(getDefaultPermissionsForStoreRole(nextRole, unit.type)),
+    }));
+  }
+
+  function handleTogglePermission(unit: BusinessUnitOption, code: Permission) {
+    updateStoreDraft(unit.id, (prev) => {
+      const next = new Set(prev.effective);
+      if (next.has(code)) {
+        next.delete(code);
+      } else {
+        next.add(code);
+      }
+      return { ...prev, effective: next };
+    });
+  }
+
+  function handleToggleModule(unit: BusinessUnitOption, codes: readonly Permission[], granted: boolean) {
+    updateStoreDraft(unit.id, (prev) => {
+      const next = new Set(prev.effective);
+      for (const code of codes) {
+        if (granted) next.add(code);
+        else next.delete(code);
+      }
+      return { ...prev, effective: next };
+    });
+  }
+
+  function handleResetStoreDefaults(unit: BusinessUnitOption) {
+    updateStoreDraft(unit.id, (prev) => ({
+      ...prev,
+      effective: new Set(getDefaultPermissionsForStoreRole(prev.roleCode, unit.type)),
+    }));
+  }
+
+  function buildStoreAccessPayload() {
+    const accesses = [];
+    for (const unit of units) {
+      const draft = storeDrafts[unit.id];
+      if (!draft?.enabled) continue;
+      accesses.push({
+        businessUnitId: unit.id,
+        roleCode: draft.roleCode as AnyOperationalRoleCode,
+        overrides: computeStorePermissionOverrides(draft.roleCode, unit.type, draft.effective),
+      });
+    }
+    return accesses;
+  }
+
+  function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setFeedback(null);
 
-    const overrides = computePermissionOverrides(roleCode, effectiveSet);
+    const storeAccesses = buildStoreAccessPayload();
 
-    if (mode === "create") {
-      const parsed = createUserSchema.safeParse({
-        name,
-        email,
-        phone,
-        roleCode,
-        unitIds: selectedUnitIds,
-        overrides,
-        password,
-        mustChangePassword,
-      });
+    startSaving(async () => {
+      if (mode === "create") {
+        const result = await createUserAction({
+          name,
+          email,
+          phone,
+          isOrgAdmin,
+          storeAccesses,
+          password,
+          mustChangePassword,
+        });
 
-      if (!parsed.success) {
-        setFeedback({ type: "error", message: parsed.error.issues[0]?.message ?? "Verifique os dados informados." });
-        return;
-      }
-
-      startTransition(async () => {
-        const result = await createUserAction(parsed.data);
         if (!result.ok) {
           setFeedback({ type: "error", message: result.error });
           return;
         }
-        router.push("/configuracoes/usuarios?status=criado");
+
+        router.push("/admin/usuarios?status=criado");
         router.refresh();
+        return;
+      }
+
+      if (!user) return;
+      const result = await updateUserAction({
+        profileId: user.id,
+        name,
+        email,
+        phone,
+        isOrgAdmin,
+        storeAccesses,
       });
-      return;
-    }
 
-    if (!user) return;
-    const parsed = updateUserSchema.safeParse({
-      profileId: user.id,
-      name,
-      email,
-      phone,
-      roleCode,
-      unitIds: selectedUnitIds,
-      overrides,
-    });
-
-    if (!parsed.success) {
-      setFeedback({ type: "error", message: parsed.error.issues[0]?.message ?? "Verifique os dados informados." });
-      return;
-    }
-
-    startTransition(async () => {
-      const result = await updateUserAction(parsed.data);
       if (!result.ok) {
         setFeedback({ type: "error", message: result.error });
         return;
       }
-      setFeedback({ type: "success", message: "Alterações salvas com sucesso." });
+
+      setFeedback({
+        type: "success",
+        message: "Dados da conta e acessos por loja atualizados com sucesso.",
+      });
       router.refresh();
     });
   }
 
-  const archivedUser = Boolean(user?.deletedAt);
+  function handlePasswordSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!user) return;
+    setPasswordFeedback(null);
+
+    startChangingPassword(async () => {
+      const result = await changeUserPasswordAction({
+        profileId: user.id,
+        password: newPassword,
+        mustChangePassword: resetMustChange,
+      });
+
+      if (!result.ok) {
+        setPasswordFeedback({ type: "error", message: result.error });
+        return;
+      }
+
+      setNewPassword("");
+      setPasswordFeedback({
+        type: "success",
+        message: "Nova senha definida com sucesso.",
+      });
+      router.refresh();
+    });
+  }
+
+  const enabledStoresCount = units.filter((unit) => storeDrafts[unit.id]?.enabled).length;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      {feedback && (
-        <div
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`rounded-xl border px-4 py-3 text-sm ${
-            feedback.type === "error"
-              ? "border-red-500/40 bg-red-500/10 text-red-400"
-              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-          }`}
-        >
-          {feedback.message}
-        </div>
-      )}
-
-      <Card className="p-6">
-        <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-foreground text-lg font-semibold">Dados do usuário</h2>
-            <p className="text-muted mt-1 text-sm">Identificação, perfil de acesso e ambientes permitidos.</p>
+    <div className="space-y-6">
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {feedback && (
+          <div
+            role="alert"
+            className={
+              feedback.type === "error"
+                ? "rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+                : "rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200"
+            }
+          >
+            {feedback.message}
           </div>
-          {mode === "edit" && user && !archivedUser && (
-            <Button type="button" variant="secondary" onClick={() => setPasswordDialogOpen(true)}>
-              <KeyRound className="h-4 w-4" />
-              Trocar senha
-            </Button>
-          )}
-        </div>
+        )}
 
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
+        <Card className="space-y-5 p-6">
           <div>
-            <label htmlFor="user-name" className="text-foreground text-sm font-medium">
-              Nome completo
-            </label>
-            <Input
-              id="user-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Ex.: Ana Paula Silva"
-              className="mt-1.5"
-              disabled={isPending || archivedUser}
-              required
-            />
+            <h2 className="text-lg font-semibold text-white">Dados da conta na organização</h2>
+            <p className="text-muted text-xs">
+              Cada colaborador possui um único login na organização e pode receber acessos distintos em cada loja.
+            </p>
           </div>
 
-          <div>
-            <label htmlFor="user-email" className="text-foreground text-sm font-medium">
-              E-mail (login)
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="space-y-1.5 text-sm">
+              <span className="font-medium text-slate-200">Nome completo *</span>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={120}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Ex.: Maria Oliveira"
+                className="border-border bg-surface-elevated text-foreground focus:border-primary h-10 w-full rounded-lg border px-3 text-sm focus:outline-none"
+              />
             </label>
-            <Input
-              id="user-email"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="usuario@empresa.com.br"
-              className="mt-1.5"
-              disabled={isPending || archivedUser}
-              required
-            />
-          </div>
 
-          <div>
-            <label htmlFor="user-phone" className="text-foreground text-sm font-medium">
-              Telefone / WhatsApp
+            <label className="space-y-1.5 text-sm">
+              <span className="font-medium text-slate-200">E-mail de acesso *</span>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="colaborador@empresa.com.br"
+                className="border-border bg-surface-elevated text-foreground focus:border-primary h-10 w-full rounded-lg border px-3 text-sm focus:outline-none"
+              />
             </label>
-            <Input
-              id="user-phone"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              placeholder="(00) 00000-0000"
-              className="mt-1.5"
-              disabled={isPending || archivedUser}
-            />
-          </div>
 
-          <div>
-            <label htmlFor="user-role" className="text-foreground text-sm font-medium">
-              Perfil
+            <label className="space-y-1.5 text-sm">
+              <span className="font-medium text-slate-200">Telefone / WhatsApp</span>
+              <input
+                type="tel"
+                maxLength={40}
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                placeholder="(11) 99999-9999"
+                className="border-border bg-surface-elevated text-foreground focus:border-primary h-10 w-full rounded-lg border px-3 text-sm focus:outline-none"
+              />
             </label>
-            <select
-              id="user-role"
-              value={roleCode}
-              onChange={(event) => handleRoleChange(event.target.value as SystemRoleCode)}
-              disabled={isPending || archivedUser || isSelf}
-              className="mt-1.5 h-10 w-full rounded-lg border px-3 text-sm outline-none disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {SYSTEM_ROLE_CODES.map((code) => (
-                <option key={code} value={code}>
-                  {ROLE_LABELS[code]}
-                </option>
-              ))}
-            </select>
-            {isSelf && (
-              <p className="text-muted mt-1 text-xs">Não é possível alterar o próprio perfil de administrador.</p>
+
+            {mode === "create" && (
+              <div className="space-y-2">
+                <label className="block space-y-1.5 text-sm">
+                  <span className="font-medium text-slate-200">Senha inicial *</span>
+                  <input
+                    type="password"
+                    required
+                    minLength={10}
+                    maxLength={128}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    placeholder="Mínimo 10 caracteres (letras e números)"
+                    className="border-border bg-surface-elevated text-foreground focus:border-primary h-10 w-full rounded-lg border px-3 text-sm focus:outline-none"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={mustChangePassword}
+                    onChange={(event) => setMustChangePassword(event.target.checked)}
+                    className="accent-primary h-3.5 w-3.5 rounded"
+                  />
+                  Exigir troca da senha no primeiro acesso
+                </label>
+              </div>
             )}
           </div>
-        </div>
 
-        <fieldset className="mt-6 border-t pt-5">
-          <legend className="text-foreground text-sm font-medium">Ambientes permitidos</legend>
-          <p className="text-muted mt-1 text-xs">
-            Selecione os ambientes operacionais que este usuário pode acessar.
-          </p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {units.map((unit) => {
-              const checked = selectedUnitIds.includes(unit.id);
-              const unitInputId = `unit-${unit.id}`;
-              return (
-                <label
-                  key={unit.id}
-                  htmlFor={unitInputId}
-                  className="bg-surface hover:bg-accent/30 flex cursor-pointer items-center gap-3 rounded-lg border p-3"
-                >
-                  <input
-                    id={unitInputId}
-                    type="checkbox"
-                    className="accent-primary h-4 w-4 rounded"
-                    checked={checked}
-                    disabled={isPending || archivedUser}
-                    onChange={(event) => handleToggleUnit(unit.id, event.target.checked)}
-                  />
-                  <span>
-                    <span className="text-foreground block text-sm font-medium">{unit.name}</span>
-                    <span className="text-muted block text-xs">
-                      {unit.type === "STORE_DELIVERY" ? "Loja e Delivery" : "Assistência Técnica"}
-                    </span>
+          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                checked={isOrgAdmin}
+                disabled={isSelf}
+                onChange={(event) => setIsOrgAdmin(event.target.checked)}
+                className="accent-primary mt-0.5 h-4 w-4 rounded"
+              />
+              <span className="space-y-1">
+                <span className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <ShieldCheck className="h-4 w-4 text-amber-400" />
+                  Administrador da organização
+                </span>
+                <span className="block text-xs text-slate-400">
+                  Permite acessar a gestão central de usuários e permissões sem loja ativa. Perfis operacionais de
+                  loja nunca concedem administração global.
+                </span>
+                {isSelf && (
+                  <span className="block text-xs text-amber-300">
+                    Você não pode remover o próprio papel de administrador da organização.
                   </span>
-                </label>
+                )}
+              </span>
+            </label>
+          </div>
+        </Card>
+
+        <Card className="space-y-4 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold text-white">Acessos por loja</h2>
+              <p className="text-muted text-xs">
+                Habilite somente as lojas em que o colaborador pode atuar. Desmarcar uma loja revoga apenas aquele
+                vínculo, sem inativar a conta inteira.
+              </p>
+            </div>
+            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold text-slate-200">
+              {enabledStoresCount} {enabledStoresCount === 1 ? "loja liberada" : "lojas liberadas"}
+            </span>
+          </div>
+
+          <div className="space-y-4">
+            {units.map((unit) => {
+              const draft = storeDrafts[unit.id];
+              if (!draft) return null;
+
+              const availableRoles = getAvailableRolesForUnit(unit.type);
+              const roleOptions = availableRoles.includes(draft.roleCode as (typeof availableRoles)[number])
+                ? availableRoles
+                : [draft.roleCode, ...availableRoles];
+
+              const wasPreviouslyEnabled = mode === "edit" && initialEnabledUnitIds.has(unit.id);
+              const isBeingRevoked = wasPreviouslyEnabled && !draft.enabled;
+
+              return (
+                <section
+                  key={unit.id}
+                  data-testid={`store-access-${unit.id}`}
+                  className={`rounded-2xl border p-4 transition ${
+                    draft.enabled
+                      ? "border-primary/40 bg-[#0d1424]"
+                      : "border-white/10 bg-white/[0.02]"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${
+                          unit.type === "STORE_DELIVERY"
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            : "border-primary/30 bg-primary/10 text-primary"
+                        }`}
+                      >
+                        {unit.type === "STORE_DELIVERY" ? (
+                          <Store className="h-5 w-5" />
+                        ) : (
+                          <Wrench className="h-5 w-5" />
+                        )}
+                      </span>
+                      <div>
+                        <h3 className="flex items-center gap-2 text-base font-semibold text-white">
+                          <Building2 className="h-4 w-4 text-slate-400" />
+                          {unit.name}
+                        </h3>
+                        <p className="text-muted text-xs">
+                          {unit.type === "STORE_DELIVERY" ? "Loja e Delivery" : "Assistência Técnica"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white">
+                        <input
+                          type="checkbox"
+                          checked={draft.enabled}
+                          onChange={(event) => handleToggleStoreEnabled(unit, event.target.checked)}
+                          aria-label={`Liberar acesso em ${unit.name}`}
+                          className="accent-primary h-4 w-4 rounded"
+                        />
+                        Liberar acesso
+                      </label>
+
+                      {draft.enabled && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateStoreDraft(unit.id, (prev) => ({ ...prev, expanded: !prev.expanded }))
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-white/5"
+                        >
+                          {draft.expanded ? (
+                            <>
+                              Recolher
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            </>
+                          ) : (
+                            <>
+                              Configurar módulos
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isBeingRevoked && (
+                    <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                      <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+                      <span>
+                        O acesso a {unit.name} será revogado ao salvar. O histórico e o acesso às demais lojas serão
+                        preservados.
+                      </span>
+                    </div>
+                  )}
+
+                  {draft.enabled && draft.expanded && (
+                    <div className="mt-4 space-y-4 border-t border-white/10 pt-4">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <label className="space-y-1 text-sm sm:min-w-64">
+                          <span className="block text-xs font-semibold text-slate-300">
+                            Perfil operacional em {unit.name}
+                          </span>
+                          <select
+                            value={draft.roleCode}
+                            onChange={(event) => handleChangeStoreRole(unit, event.target.value)}
+                            aria-label={`Perfil operacional em ${unit.name}`}
+                            className="border-border bg-surface-elevated text-foreground focus:border-primary h-10 w-full rounded-lg border px-3 text-sm focus:outline-none"
+                          >
+                            {roleOptions.map((code) => (
+                              <option key={code} value={code}>
+                                {OPERATIONAL_ROLE_LABELS[code as AnyOperationalRoleCode] ?? code}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      <PermissionMatrix
+                        unitId={unit.id}
+                        unitType={unit.type}
+                        roleCode={draft.roleCode}
+                        effectivePermissions={draft.effective}
+                        isOrgAdmin={isOrgAdmin}
+                        disabled={isSaving}
+                        onTogglePermission={(code) => handleTogglePermission(unit, code)}
+                        onToggleModule={(codes, granted) => handleToggleModule(unit, codes, granted)}
+                        onResetDefaults={() => handleResetStoreDefaults(unit)}
+                      />
+                    </div>
+                  )}
+                </section>
               );
             })}
           </div>
-        </fieldset>
+        </Card>
 
-        {mode === "create" && (
-          <div className="mt-6 space-y-4 border-t pt-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <Link
+            href="/admin/usuarios"
+            className="border-border bg-surface-elevated hover:text-white inline-flex h-10 items-center rounded-lg border px-4 text-sm font-medium text-slate-300"
+          >
+            Voltar à lista
+          </Link>
+          <button
+            type="submit"
+            disabled={isSaving}
+            className="bg-primary hover:bg-primary-dark inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg px-5 text-sm font-semibold text-white transition disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            {isSaving ? "Salvando..." : mode === "create" ? "Cadastrar usuário" : "Salvar alterações"}
+          </button>
+        </div>
+      </form>
+
+      {mode === "edit" && user && (
+        <Card className="p-6">
+          <form onSubmit={handlePasswordSubmit} className="space-y-4">
+            <div className="flex items-center gap-2">
+              <KeyRound className="text-primary h-5 w-5" />
               <div>
-                <h3 className="text-foreground text-sm font-semibold">Senha inicial</h3>
+                <h3 className="text-base font-semibold text-white">Redefinir senha</h3>
                 <p className="text-muted text-xs">
-                  Exibida uma única vez durante o cadastro. Copie antes de salvar para repassar ao usuário.
+                  Define uma nova senha temporária ou definitiva para {user.name}.
                 </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button type="button" variant="secondary" onClick={handleGeneratePassword}>
-                  <RefreshCw className="h-4 w-4" />
-                  Gerar senha forte
-                </Button>
-                {password && (
-                  <Button type="button" variant="secondary" onClick={handleCopyPassword}>
-                    {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                    {copied ? "Copiada" : "Copiar"}
-                  </Button>
-                )}
               </div>
             </div>
 
-            <div className="relative max-w-md">
-              <label htmlFor="initial-password" className="sr-only">
-                Senha inicial
-              </label>
-              <Input
-                id="initial-password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="new-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                minLength={10}
-                placeholder="Mínimo 10 caracteres, com letra e número"
-                className="pr-10"
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((current) => !current)}
-                aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
-                className="text-muted hover:text-foreground absolute top-1/2 right-2.5 -translate-y-1/2 p-1"
+            {passwordFeedback && (
+              <div
+                role="alert"
+                className={
+                  passwordFeedback.type === "error"
+                    ? "rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-sm text-red-200"
+                    : "rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-200"
+                }
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {passwordFeedback.message}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <label className="flex-1 space-y-1.5 text-sm">
+                <span className="font-medium text-slate-200">Nova senha</span>
+                <input
+                  type="password"
+                  required
+                  minLength={10}
+                  maxLength={128}
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  placeholder="Mínimo 10 caracteres com letras e números"
+                  className="border-border bg-surface-elevated text-foreground focus:border-primary h-10 w-full rounded-lg border px-3 text-sm focus:outline-none"
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={isChangingPassword}
+                className="border-border bg-surface-elevated hover:border-primary/50 hover:text-primary inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border px-4 text-sm font-semibold text-white transition disabled:opacity-50"
+              >
+                {isChangingPassword ? "Atualizando..." : "Atualizar senha"}
               </button>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
               <input
                 type="checkbox"
-                className="accent-primary h-4 w-4 rounded"
-                checked={mustChangePassword}
-                onChange={(event) => setMustChangePassword(event.target.checked)}
+                checked={resetMustChange}
+                onChange={(event) => setResetMustChange(event.target.checked)}
+                className="accent-primary h-3.5 w-3.5 rounded"
               />
-              <span className="text-foreground">Exigir troca de senha no primeiro acesso</span>
+              Obrigar troca da senha no próximo login
             </label>
-          </div>
-        )}
-      </Card>
-
-      <PermissionMatrix
-        roleCode={roleCode}
-        effectivePermissions={effectiveSet}
-        onToggleItem={handleToggleMatrixItem}
-        onRestoreDefaults={handleRestoreDefaults}
-        disabled={isPending || archivedUser}
-      />
-
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <Link
-          href="/configuracoes/usuarios"
-          className="bg-card hover:bg-accent/30 inline-flex h-10 items-center justify-center rounded-lg border px-4 text-sm font-semibold"
-        >
-          Voltar para lista
-        </Link>
-        {!archivedUser && (
-          <Button type="submit" disabled={isPending}>
-            <Save className="h-4 w-4" />
-            {isPending ? "Salvando…" : mode === "create" ? "Cadastrar usuário" : "Salvar alterações"}
-          </Button>
-        )}
-      </div>
-
-      {mode === "edit" && user && (
-        <PasswordDialog
-          open={passwordDialogOpen}
-          profileId={user.id}
-          userName={user.name}
-          onClose={() => setPasswordDialogOpen(false)}
-          onSuccess={(message) => setFeedback({ type: "success", message })}
-        />
+          </form>
+        </Card>
       )}
-    </form>
+    </div>
   );
 }

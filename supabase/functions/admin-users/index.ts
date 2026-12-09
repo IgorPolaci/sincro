@@ -19,8 +19,13 @@ const passwordSchema = z
     message: "A senha deve conter letras e números.",
   });
 
-const roleSchema = z.enum(["ADMIN", "ATENDENTE", "TECNICO"]);
+const storeRoleSchema = z.enum(["GERENTE", "ATENDENTE", "TECNICO", "VENDEDOR", "ESTOQUISTA", "FINANCEIRO"]);
 const overridesSchema = z.record(z.string(), z.boolean()).default({});
+const storeAccessSchema = z.object({
+  businessUnitId: z.uuid(),
+  roleCode: storeRoleSchema,
+  overrides: overridesSchema,
+});
 
 const payloadSchema = z.discriminatedUnion("action", [
   z.object({
@@ -28,9 +33,8 @@ const payloadSchema = z.discriminatedUnion("action", [
     name: z.string().trim().min(2).max(120),
     email: z.string().trim().toLowerCase().pipe(z.email()),
     phone: z.string().trim().max(40).optional().nullable(),
-    roleCode: roleSchema,
-    unitIds: z.array(z.uuid()).min(1),
-    overrides: overridesSchema,
+    isOrgAdmin: z.boolean().default(false),
+    storeAccesses: z.array(storeAccessSchema).default([]),
     password: passwordSchema,
     mustChangePassword: z.boolean().default(true),
   }),
@@ -90,7 +94,10 @@ function mapFriendlyError(message: string | undefined, fallback: string): string
     return "Usuário não encontrado na organização.";
   }
   if (normalized.includes("ambiente operacional")) {
-    return "Selecione ao menos um ambiente operacional válido.";
+    return "Selecione apenas ambientes operacionais válidos da organização.";
+  }
+  if (normalized.includes("técnico é exclusivo")) {
+    return "O perfil Técnico é exclusivo da Assistência Técnica.";
   }
   return fallback;
 }
@@ -204,14 +211,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    const { data: profileId, error: rpcError } = await callerClient.rpc("admin_create_profile", {
+    const storeAccessPayload = payload.storeAccesses.map((access) => ({
+      business_unit_id: access.businessUnitId,
+      role_code: access.roleCode,
+      overrides: access.overrides,
+    }));
+
+    const { data: profileId, error: rpcError } = await callerClient.rpc("admin_create_profile_v2", {
       p_auth_user_id: createdAuth.user.id,
       p_name: payload.name,
       p_email: payload.email,
       p_phone: payload.phone ?? null,
-      p_role_code: payload.roleCode,
-      p_unit_ids: payload.unitIds,
-      p_overrides: payload.overrides,
+      p_is_org_admin: payload.isOrgAdmin,
+      p_store_accesses: storeAccessPayload,
       p_must_change: payload.mustChangePassword,
     });
 

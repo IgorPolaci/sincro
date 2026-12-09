@@ -16,7 +16,7 @@ import { requireAccess } from "@/lib/access";
 import { formatCurrency } from "@/lib/utils";
 
 export default async function DeliverySettingsPage() {
-  await requireAccess("delivery.manage");
+  await requireAccess("delivery_settings.manage", { unitType: "STORE_DELIVERY" });
   const [supabase, { current }] = await Promise.all([createClient(), getBusinessUnitContext()]);
   if (current?.type !== "STORE_DELIVERY")
     return (

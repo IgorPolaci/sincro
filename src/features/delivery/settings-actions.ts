@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { can } from "@/lib/permissions";
 import {
   couponSchema,
   deliverySettingsSchema,
@@ -15,10 +16,18 @@ export type DeliverySettingsState = { error?: string; success?: string };
 
 async function context() {
   const { current } = await getBusinessUnitContext();
-  if (current?.type !== "STORE_DELIVERY") return null;
+  if (current?.type !== "STORE_DELIVERY") {
+    return { error: "Selecione Loja e Delivery." as const };
+  }
+  if (!(await can({ businessUnitId: current.id }, "delivery_settings.manage"))) {
+    return { error: "Você não possui permissão para alterar as configurações do delivery." as const };
+  }
   const supabase = await createClient();
   const { data } = await supabase.from("business_units").select("organization_id").eq("id", current.id).single();
-  return data ? { supabase, current, organizationId: data.organization_id } : null;
+  if (!data) {
+    return { error: "Selecione Loja e Delivery." as const };
+  }
+  return { supabase, current, organizationId: data.organization_id };
 }
 
 export async function updateDeliverySettings(
@@ -37,7 +46,7 @@ export async function updateDeliverySettings(
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
-  if (!ctx) return { error: "Selecione Loja e Delivery." };
+  if ("error" in ctx) return { error: ctx.error };
   const { error } = await ctx.supabase
     .from("delivery_settings")
     .update({
@@ -60,7 +69,7 @@ export async function createDeliveryZone(_: DeliverySettingsState, formData: For
   const parsed = deliveryZoneSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
-  if (!ctx) return { error: "Selecione Loja e Delivery." };
+  if ("error" in ctx) return { error: ctx.error };
   const { error } = await ctx.supabase
     .from("delivery_zones")
     .insert({
@@ -81,7 +90,7 @@ export async function createCoupon(_: DeliverySettingsState, formData: FormData)
   const parsed = couponSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
-  if (!ctx) return { error: "Selecione Loja e Delivery." };
+  if ("error" in ctx) return { error: ctx.error };
   const { error } = await ctx.supabase
     .from("coupons")
     .insert({
@@ -108,7 +117,7 @@ export async function updateOpeningHours(_: DeliverySettingsState, formData: For
   const parsed = openingHoursSchema.safeParse({ days });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
-  if (!ctx) return { error: "Selecione Loja e Delivery." };
+  if ("error" in ctx) return { error: ctx.error };
   const rows = parsed.data.days.map((day) => ({
     organization_id: ctx.organizationId,
     business_unit_id: ctx.current.id,
@@ -128,7 +137,7 @@ export async function createStoreClosure(_: DeliverySettingsState, formData: For
   const parsed = storeClosureSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const ctx = await context();
-  if (!ctx) return { error: "Selecione Loja e Delivery." };
+  if ("error" in ctx) return { error: ctx.error };
   const { error } = await ctx.supabase
     .from("store_closures")
     .upsert(

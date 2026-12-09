@@ -6,7 +6,7 @@ import { isSupabaseConfigured } from "@/lib/env";
 import { requireProfile } from "@/lib/auth";
 import { MH_BRAND, normalizeBrandName } from "@/lib/brand";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { getMyPermissions } from "@/lib/access";
+import { getMyPermissions, isOrgAdmin } from "@/lib/access";
 import { hasPermissionRequirement } from "@/lib/route-access";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAlertSummary } from "@/features/service-orders/dashboard-queries";
@@ -16,29 +16,32 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   if (!isSupabaseConfigured()) return <SetupRequired />;
-  const [profile, unitContext, permissions] = await Promise.all([
+  const [profile, unitContext] = await Promise.all([
     requireProfile(),
     getBusinessUnitContext(),
-    getMyPermissions(),
   ]);
   if (profile.must_change_password) redirect("/alterar-senha");
-  if (!unitContext.hasSelection) redirect("/selecionar-negocio");
+  if (!unitContext.hasSelection || !unitContext.current) {
+    redirect(unitContext.hadRevokedSelection ? "/selecionar-negocio?motivo=unidade-revogada" : "/selecionar-negocio");
+  }
+  const [permissions, orgAdmin] = await Promise.all([
+    getMyPermissions(unitContext.current.id),
+    isOrgAdmin(),
+  ]);
   const organization = profile.organizations as unknown as { name: string } | null;
-  const currentUnit = unitContext.current
-    ? {
-        ...unitContext.current,
-        name:
-          unitContext.current.type === "TECHNICAL_ASSISTANCE" &&
-          (unitContext.current.name === "Assistência Técnica" || /sincro/i.test(unitContext.current.name))
-            ? normalizeBrandName(undefined)
-            : normalizeBrandName(unitContext.current.name, unitContext.current.name),
-      }
-    : null;
-  const isAssistance = currentUnit?.type === "TECHNICAL_ASSISTANCE";
+  const currentUnit = {
+    ...unitContext.current,
+    name:
+      unitContext.current.type === "TECHNICAL_ASSISTANCE" &&
+      (unitContext.current.name === "Assistência Técnica" || /sincro/i.test(unitContext.current.name))
+        ? normalizeBrandName(undefined)
+        : normalizeBrandName(unitContext.current.name, unitContext.current.name),
+  };
+  const isAssistance = currentUnit.type === "TECHNICAL_ASSISTANCE";
   let alerts: DashboardAlert[] = [];
   if (
     isAssistance &&
-    currentUnit?.id &&
+    currentUnit.id &&
     hasPermissionRequirement(permissions, "service_order.view")
   ) {
     try {
@@ -57,6 +60,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
         currentUnit={currentUnit}
         permissions={permissions}
         canSwitchUnit={unitContext.canSwitchUnit}
+        canReturnToSelection={unitContext.canSwitchUnit || orgAdmin}
+        isOrgAdmin={orgAdmin}
         alerts={alerts}
       />
       <main
