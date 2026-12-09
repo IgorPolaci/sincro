@@ -136,6 +136,7 @@ describe("ecommerce actions, rotas e permissões", () => {
       costPrice: "12.5",
       salePrice: "39.9",
       minimumStock: "4",
+      initialStock: "25",
       unit: "UN",
       displayName: "Cabo USB-C / Áudio 2 m",
       slug: "Cabo USB-C / Áudio 2 m",
@@ -167,6 +168,7 @@ describe("ecommerce actions, rotas e permissões", () => {
         description: "Descrição pública da vitrine",
         slug: "cabo-usb-c-audio-2-m",
         sale_price: 39.9,
+        initial_stock: 25,
         online_price: 44.9,
         is_published: true,
       }),
@@ -235,6 +237,20 @@ describe("ecommerce actions, rotas e permissões", () => {
 
     expect(blockedPublish.error).toContain("não possui permissão para publicar");
     expect(mockCan).toHaveBeenCalledWith({ businessUnitId: storeUnit.id }, "ecommerce.manage");
+    expect(mockRpc).not.toHaveBeenCalledWith("create_ecommerce_product", expect.anything());
+
+    const blockedInitialStock = await createEcommerceProduct({
+      name: "Tentativa Estoque",
+      sku: "EST-01",
+      costPrice: "10",
+      salePrice: "25",
+      minimumStock: "1",
+      initialStock: "10",
+      unit: "UN",
+      isPublished: false,
+      isFeatured: false,
+    });
+    expect(blockedInitialStock.fieldErrors?.initialStock).toContain("Sem permissão");
     expect(mockRpc).not.toHaveBeenCalledWith("create_ecommerce_product", expect.anything());
   });
 

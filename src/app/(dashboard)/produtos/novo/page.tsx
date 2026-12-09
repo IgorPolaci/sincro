@@ -35,7 +35,10 @@ export default async function NewProduct() {
     }
 
     const supabase = await createClient();
-    const { data: organizationId } = await supabase.rpc("current_organization_id");
+    const [{ data: organizationId }, canAddInitialStock] = await Promise.all([
+      supabase.rpc("current_organization_id"),
+      hasAccess("inventory.entry", { businessUnitId: current.id }),
+    ]);
     if (!organizationId) return null;
 
     return (
@@ -52,6 +55,7 @@ export default async function NewProduct() {
             organizationId={organizationId}
             businessUnitId={current.id}
             canManageStorefront={false}
+            canAddInitialStock={canAddInitialStock}
             returnHref="/produtos"
             origin="produtos"
           />

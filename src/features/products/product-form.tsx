@@ -29,7 +29,7 @@ export function ProductForm() {
     ["sku", "SKU", "text"],
     ["name", "Nome", "text"],
     ["barcode", "Código de barras", "text"],
-    ["unit", "Unidade", "text"],
+    ["unit", "Unidade de medida", "text"],
     ["cost_price", "Preço de custo", "number"],
     ["sale_price", "Preço de venda", "number"],
     ["minimum_stock", "Estoque mínimo", "number"],

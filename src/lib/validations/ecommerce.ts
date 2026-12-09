@@ -203,11 +203,18 @@ export const createEcommerceProductSchema = z
     costPrice: requiredMoney("preço de custo"),
     salePrice: requiredMoney("preço de venda"),
     minimumStock: requiredMoney("estoque mínimo"),
+    initialStock: z.preprocess(
+      (value) => (value === null || value === undefined || value === "" ? 0 : value),
+      z.coerce
+        .number({ error: "Informe um valor numérico válido para estoque inicial." })
+        .min(0, "O estoque inicial não pode ser negativo.")
+        .max(999999999, "Estoque inicial acima do limite permitido."),
+    ),
     unit: z
-      .string({ error: "Informe a unidade." })
+      .string({ error: "Informe a unidade de medida." })
       .trim()
-      .min(1, "Informe a unidade (ex.: UN).")
-      .max(10, "A unidade deve ter no máximo 10 caracteres."),
+      .min(1, "Informe a unidade de medida (ex.: UN, CX, KG).")
+      .max(10, "A unidade de medida deve ter no máximo 10 caracteres."),
     clientRequestId: z.preprocess(emptyToUndefined, z.uuid().optional()),
     isPublished: z.boolean().optional().default(false),
     isFeatured: z.boolean().optional().default(false),

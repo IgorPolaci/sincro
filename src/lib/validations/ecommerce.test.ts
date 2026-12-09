@@ -217,4 +217,30 @@ describe("validação do e-commerce", () => {
         active: true,
       }).success,
     ).toBe(false));
+
+  it("valida estoque inicial opcional (padrão 0) e rejeita quantidade negativa", () => {
+    const withDefault = createEcommerceProductSchema.safeParse(minimalInternalInput);
+    expect(withDefault.success).toBe(true);
+    if (withDefault.success) {
+      expect(withDefault.data.initialStock).toBe(0);
+    }
+
+    const withPositive = createEcommerceProductSchema.safeParse({
+      ...minimalInternalInput,
+      initialStock: "12.5",
+    });
+    expect(withPositive.success).toBe(true);
+    if (withPositive.success) {
+      expect(withPositive.data.initialStock).toBe(12.5);
+    }
+
+    const negative = createEcommerceProductSchema.safeParse({
+      ...minimalInternalInput,
+      initialStock: "-1",
+    });
+    expect(negative.success).toBe(false);
+    if (!negative.success) {
+      expect(extractZodFieldErrors(negative.error).fieldErrors.initialStock).toContain("negativo");
+    }
+  });
 });

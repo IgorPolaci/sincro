@@ -4,7 +4,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { NewEcommerceProductForm } from "@/features/ecommerce/new-product-form";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
-import { requireAccess } from "@/lib/access";
+import { hasAccess, requireAccess } from "@/lib/access";
 
 export default async function NewEcommerceProductPage({
   searchParams,
@@ -39,9 +39,10 @@ export default async function NewEcommerceProductPage({
       </>
     );
 
-  const [{ data: categories }, { data: organizationId }] = await Promise.all([
+  const [{ data: categories }, { data: organizationId }, canAddInitialStock] = await Promise.all([
     supabase.from("product_categories").select("id,name").eq("active", true).is("deleted_at", null).order("name"),
     supabase.rpc("current_organization_id"),
+    hasAccess("inventory.entry", { businessUnitId: current.id }),
   ]);
   if (!organizationId) return null;
 
@@ -59,6 +60,7 @@ export default async function NewEcommerceProductPage({
           organizationId={organizationId}
           businessUnitId={current.id}
           canManageStorefront
+          canAddInitialStock={canAddInitialStock}
           returnHref={returnHref}
           origin={origin}
         />

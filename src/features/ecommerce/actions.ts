@@ -96,6 +96,18 @@ function mapCreateProductPersistenceError(error: DbErrorLike): EcommerceCreateRe
       fieldErrors: { displayName: "Informe o nome comercial para publicar." },
     };
   }
+  if (message.includes("registrar estoque inicial")) {
+    return {
+      error: "Você não possui permissão para lançar estoque inicial.",
+      fieldErrors: { initialStock: "Sem permissão para dar entrada inicial no estoque." },
+    };
+  }
+  if (message.includes("Estoque inicial inválido")) {
+    return {
+      error: "Informe um valor válido para o estoque inicial.",
+      fieldErrors: { initialStock: "O estoque inicial deve ser maior ou igual a zero." },
+    };
+  }
   return { error: "Não foi possível cadastrar o produto." };
 }
 
@@ -128,6 +140,16 @@ export async function createEcommerceProduct(input: unknown): Promise<EcommerceC
     }
   }
 
+  if (value.initialStock > 0) {
+    const canEnterInventory = await can({ businessUnitId: ctx.current.id }, "inventory.entry");
+    if (!canEnterInventory) {
+      return {
+        error: "Você não possui permissão para lançar estoque inicial.",
+        fieldErrors: { initialStock: "Sem permissão para dar entrada inicial no estoque." },
+      };
+    }
+  }
+
   const { data, error } = await ctx.supabase.rpc("create_ecommerce_product", {
     p_input: {
       business_unit_id: ctx.current.id,
@@ -140,6 +162,7 @@ export async function createEcommerceProduct(input: unknown): Promise<EcommerceC
       cost_price: value.costPrice,
       sale_price: value.salePrice,
       minimum_stock: value.minimumStock,
+      initial_stock: value.initialStock,
       unit: value.unit,
       client_request_id: value.clientRequestId ?? "",
       display_name: hasStorefrontConfig ? (value.displayName ?? "") : "",

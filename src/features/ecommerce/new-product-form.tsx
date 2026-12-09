@@ -28,6 +28,7 @@ const FIELD_FOCUS_ORDER = [
   "barcode",
   "salePrice",
   "costPrice",
+  "initialStock",
   "minimumStock",
   "unit",
   "location",
@@ -51,6 +52,7 @@ export function NewEcommerceProductForm({
   organizationId,
   businessUnitId,
   canManageStorefront = true,
+  canAddInitialStock = true,
   returnHref = "/ecommerce/produtos",
   origin = "ecommerce",
 }: {
@@ -58,6 +60,7 @@ export function NewEcommerceProductForm({
   organizationId: string;
   businessUnitId: string;
   canManageStorefront?: boolean;
+  canAddInitialStock?: boolean;
   returnHref?: string;
   origin?: "produtos" | "ecommerce";
 }) {
@@ -187,6 +190,7 @@ export function NewEcommerceProductForm({
       costPrice: values.get("costPrice"),
       salePrice: values.get("salePrice"),
       minimumStock: values.get("minimumStock"),
+      initialStock: canAddInitialStock ? values.get("initialStock") : 0,
       unit: values.get("unit"),
       clientRequestId: clientRequestIdRef.current,
       displayName: canManageStorefront ? values.get("displayName") : "",
@@ -320,10 +324,12 @@ export function NewEcommerceProductForm({
           />
           <Field
             name="unit"
-            label="Unidade"
+            label="Unidade de medida"
             defaultValue="UN"
             required
             maxLength={10}
+            placeholder="Ex.: UN, CX, KG"
+            hint="Sigla da embalagem (ex.: UN, CX, KG) — não é a quantidade em estoque."
             onChange={() => clearFieldError("unit")}
             error={fieldErrors.unit}
           />
@@ -347,6 +353,18 @@ export function NewEcommerceProductForm({
             onChange={() => clearFieldError("costPrice")}
             error={fieldErrors.costPrice}
           />
+          {canAddInitialStock && (
+            <Field
+              name="initialStock"
+              label="Estoque inicial"
+              type="number"
+              step="0.001"
+              defaultValue="0"
+              hint="Quantidade disponível ao cadastrar (gera entrada inicial no estoque). Para vender no site, informe acima de 0."
+              onChange={() => clearFieldError("initialStock")}
+              error={fieldErrors.initialStock}
+            />
+          )}
           <Field
             name="minimumStock"
             label="Estoque mínimo"
@@ -653,6 +671,7 @@ function Field({
   required,
   maxLength,
   placeholder,
+  hint,
   error,
 }: {
   name: string;
@@ -665,6 +684,7 @@ function Field({
   required?: boolean;
   maxLength?: number;
   placeholder?: string;
+  hint?: string;
   error?: string;
 }) {
   return (
@@ -685,6 +705,7 @@ function Field({
           className={`mt-2 ${error ? "border-red-500 focus-visible:ring-red-500" : ""}`}
         />
       </label>
+      {hint && <span className="text-muted mt-1 block text-xs">{hint}</span>}
       <FieldErrorMessage message={error} />
     </div>
   );

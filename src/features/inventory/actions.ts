@@ -27,6 +27,10 @@ export async function moveInventory(_: { error?: string }, formData: FormData) {
         : "Não foi possível movimentar o estoque.",
     };
   revalidatePath("/estoque");
+  revalidatePath("/produtos");
+  revalidatePath("/ecommerce");
+  revalidatePath("/ecommerce/produtos");
+  revalidatePath("/loja");
   redirect("/estoque");
 }
 
@@ -61,5 +65,9 @@ export async function transferInventory(_: { error?: string }, formData: FormDat
     };
   }
   revalidatePath("/estoque");
+  revalidatePath("/produtos");
+  revalidatePath("/ecommerce");
+  revalidatePath("/ecommerce/produtos");
+  revalidatePath("/loja");
   redirect("/estoque");
 }

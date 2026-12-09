@@ -244,6 +244,7 @@ describe("NewEcommerceProductForm e EcommerceProductForm", () => {
         organizationId={orgId}
         businessUnitId={unitId}
         canManageStorefront={false}
+        canAddInitialStock={false}
         returnHref="/produtos"
         origin="produtos"
       />,
@@ -251,6 +252,8 @@ describe("NewEcommerceProductForm e EcommerceProductForm", () => {
 
     expect(screen.queryByLabelText(/Publicar no site/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Endereço \(slug/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Estoque inicial")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Unidade de medida")).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Nome do produto"), { target: { value: "Carregador Interno" } });
     fireEvent.change(screen.getByLabelText("SKU"), { target: { value: "CAR-INT" } });
@@ -260,7 +263,42 @@ describe("NewEcommerceProductForm e EcommerceProductForm", () => {
     expect(mockCreateEcommerceProduct).toHaveBeenCalledWith(
       expect.objectContaining({
         isPublished: false,
+        initialStock: 0,
         slug: "",
+      }),
+    );
+  });
+
+  it("envia Estoque inicial informado no cadastro quando autorizado", async () => {
+    mockCreateEcommerceProduct.mockResolvedValueOnce({
+      success: "Produto cadastrado.",
+      productId: "prod-estoque",
+      listingId: "list-estoque",
+      published: false,
+    });
+
+    render(
+      <NewEcommerceProductForm
+        categories={categories}
+        organizationId={orgId}
+        businessUnitId={unitId}
+        canManageStorefront
+        canAddInitialStock
+        returnHref="/ecommerce/produtos"
+        origin="ecommerce"
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Nome do produto"), { target: { value: "Pod Morango" } });
+    fireEvent.change(screen.getByLabelText("SKU"), { target: { value: "POD-MOR-1" } });
+    fireEvent.change(screen.getByLabelText("Estoque inicial"), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: /Cadastrar produto/i }));
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/ecommerce/produtos/list-estoque"));
+    expect(mockCreateEcommerceProduct).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initialStock: "100",
+        unit: "UN",
       }),
     );
   });
