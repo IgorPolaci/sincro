@@ -1,5 +1,13 @@
 export const BRAND_NAME = "MH Informática e Celulares";
 
+export type BrandIdentity = {
+  name: string;
+  tagline: string;
+  logo: string | null;
+  mark: string | null;
+  fallback: string;
+};
+
 export const MH_BRAND = {
   name: BRAND_NAME,
   tagline: "Assistência Técnica · Informática e Celulares",
@@ -17,6 +25,30 @@ export const MH_BRAND = {
   abandonPolicyDays: 90,
   autoNotify: false,
 } as const;
+
+export const CONNECT_POOD_BRAND: BrandIdentity = {
+  name: "Connect Pood",
+  tagline: "Loja e Delivery",
+  logo: null,
+  mark: null,
+  fallback: "CP",
+};
+
+export function getBrandForUnit(
+  unitType: "TECHNICAL_ASSISTANCE" | "STORE_DELIVERY",
+  deliveryLogo?: string | null,
+): BrandIdentity {
+  if (unitType === "STORE_DELIVERY") {
+    return { ...CONNECT_POOD_BRAND, logo: deliveryLogo ?? null, mark: deliveryLogo ?? null };
+  }
+  return {
+    name: MH_BRAND.name,
+    tagline: MH_BRAND.tagline,
+    logo: MH_BRAND.logo,
+    mark: MH_BRAND.mark,
+    fallback: "MH",
+  };
+}
 
 /** Replaces legacy Sincro brand labels while preserving customized company names. */
 export function normalizeBrandName(name?: string | null, fallback = BRAND_NAME) {

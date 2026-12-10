@@ -5309,6 +5309,25 @@ export type Database = {
           retry_after: number
         }[]
       }
+      consume_business_unit_handoff: {
+        Args: {
+          p_browser_binding: string
+          p_code_hash: string
+          p_destination: string
+        }
+        Returns: string
+      }
+      issue_business_unit_handoff: {
+        Args: {
+          p_browser_binding: string
+          p_business_unit_id: string
+          p_code_hash: string
+          p_destination: string
+          p_encrypted_payload: string
+          p_expires_at: string
+        }
+        Returns: boolean
+      }
       convert_product_to_variations: { Args: { p_input: Json }; Returns: Json }
       convert_quote_to_sale: {
         Args: {

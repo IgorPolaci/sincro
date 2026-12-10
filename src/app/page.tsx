@@ -2,7 +2,7 @@ import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { renderPublicStorefront } from "@/features/delivery/render-public-store";
 import { PublicTrackingLookup } from "@/features/service-orders/public-tracking-lookup";
-import { classifyHost, getDomainConfig, resolveRequestHost } from "@/lib/domains";
+import { classifyHost, getAdministrativeAppUrl, getDomainConfig, resolveRequestHost } from "@/lib/domains";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function HomePage() {
@@ -32,7 +32,11 @@ export default async function HomePage() {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login");
+    redirect(
+      classification.kind === "DELIVERY_APP"
+        ? getAdministrativeAppUrl("TECHNICAL_ASSISTANCE", "/login")
+        : "/login",
+    );
   }
 
   const [{ data: units }, { data: isAdmin }, cookieStore] = await Promise.all([
@@ -42,7 +46,7 @@ export default async function HomePage() {
   ]);
 
   if (isAdmin === true) {
-    redirect("/selecionar-negocio");
+    redirect(getAdministrativeAppUrl("TECHNICAL_ASSISTANCE", "/selecionar-negocio"));
   }
 
   const selectedUnitId = cookieStore.get("sincro_business_unit")?.value;
@@ -50,5 +54,5 @@ export default async function HomePage() {
     redirect("/dashboard");
   }
 
-  redirect("/selecionar-negocio");
+  redirect(getAdministrativeAppUrl("TECHNICAL_ASSISTANCE", "/selecionar-negocio"));
 }

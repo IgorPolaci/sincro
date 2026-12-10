@@ -1,19 +1,26 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { Toaster } from "sonner";
 import { BRAND_NAME } from "@/lib/brand";
+import { classifyHost, getDomainConfig, resolveRequestHost } from "@/lib/domains";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: { default: BRAND_NAME, template: `%s | ${BRAND_NAME}` },
-  description: "Gestão comercial, estoque e operações",
-  icons: {
-    icon: [
-      { url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" },
-      { url: "/brand/icon-192.png", sizes: "192x192", type: "image/png" },
-    ],
-    apple: [{ url: "/brand/icon-512.png", sizes: "512x512", type: "image/png" }],
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const config = getDomainConfig();
+  const host = resolveRequestHost(await headers(), undefined, config);
+  const classification = classifyHost(host, config);
+  const isConnectPood = classification.kind === "STORE" || classification.kind === "DELIVERY_APP";
+  const brandName = isConnectPood ? "Connect Pood" : BRAND_NAME;
+  const icon = isConnectPood ? "/brand/cp-mark.svg" : "/brand/favicon-32.png";
+  return {
+    title: { default: brandName, template: `%s | ${brandName}` },
+    description: isConnectPood ? "Loja e Delivery" : "Gestão comercial, estoque e operações",
+    icons: {
+      icon: [{ url: icon, type: isConnectPood ? "image/svg+xml" : "image/png" }],
+      apple: [{ url: icon }],
+    },
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: "#0B0B0D",

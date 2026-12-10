@@ -7,6 +7,7 @@
   "workers_dev": true,
   "routes": [
     { "pattern": "app.mhcelulares.com.br", "custom_domain": true },
+    { "pattern": "app.connectpood.com.br", "custom_domain": true },
     { "pattern": "mhcelulares.com.br", "custom_domain": true },
     { "pattern": "www.mhcelulares.com.br", "custom_domain": true },
     { "pattern": "connectpood.com.br", "custom_domain": true },

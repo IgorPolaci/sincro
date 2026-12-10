@@ -145,7 +145,7 @@ curl -X POST http://127.0.0.1:8787/cdn-cgi/local/explorer/api/local/observabilit
 
 ## Domínios Públicos (MH e Connect Pood) e Painel (`app.mhcelulares.com.br`)
 
-### 1. Arquitetura em Produção (1 Worker, 3 Superfícies, 5 Hosts)
+### 1. Arquitetura em Produção (1 Worker, 3 Superfícies, 6 Hosts)
 
 Um único Worker Cloudflare (`name: "sincro"`) atende todas as origens, isolando rotas, links, cookies e cache (`Vary: Host`) por hostname recebido:
 
@@ -156,6 +156,7 @@ Um único Worker Cloudflare (`name: "sincro"`) atende todas as origens, isolando
 | `mhcelulares.com.br` | Portal público Assistência MH | Raiz `/` exibe consulta por código ou link colado e abre `/acompanhar/[token]`. Bloqueia painel e loja com `404`. |
 | `www.mhcelulares.com.br` | Redirecionamento canônico | Redireciona (`308`) para `https://mhcelulares.com.br` preservando caminho e query. |
 | `app.mhcelulares.com.br` | Painel administrativo e Auth | `/` direciona para `/login`, `/selecionar-negocio` ou `/dashboard`. Centraliza login, recuperação de senha e `/auth/confirm`. |
+| `app.connectpood.com.br` | Painel administrativo do Delivery | Mesmos dados de sessão após handoff de uso único; navegação operacional permanece neste host. Login e seleção central redirecionam para `app.mhcelulares.com.br`. |
 
 ### 2. Como Descobrir o `catalog_slug` Real no Supabase (Nunca Deduzir pelo Domínio)
 
@@ -188,6 +189,8 @@ Anote os valores exatos retornados:
 | Variável | Build (`npm run build:vinext`) | Runtime (Worker) | Valor de Produção | Finalidade |
 | --- | --- | --- | --- | --- |
 | `APP_URL` | Recomendada | **Obrigatória** | `https://app.mhcelulares.com.br` | Origem do painel; usada em `redirectTo` de recuperação de senha. |
+| `DELIVERY_APP_URL` | Recomendada | **Obrigatória** | `https://app.connectpood.com.br` | Origem administrativa exclusiva do Delivery. |
+| `NEXT_PUBLIC_DELIVERY_APP_URL` | **Obrigatória** | Recomendada | `https://app.connectpood.com.br` | Origem do painel Delivery em links client-side. |
 | `NEXT_PUBLIC_APP_URL` | Opcional | Opcional | `https://app.mhcelulares.com.br` | Espelho client opcional da origem do painel. |
 | `MH_PUBLIC_URL` | Opcional | **Obrigatória** | `https://mhcelulares.com.br` | Identificação do host público MH no servidor/proxy. |
 | `NEXT_PUBLIC_MH_SITE_URL` | **Obrigatória** | **Obrigatória** | `https://mhcelulares.com.br` | Garante que links copiados e WhatsApp gerados no painel usem sempre `https://mhcelulares.com.br/acompanhar/<token>`. |
@@ -229,11 +232,12 @@ O `npm run build:vinext` gera `dist/server/wrangler.json` a partir do `wrangler.
 1. Garanta que os domínios `mhcelulares.com.br` e `connectpood.com.br` estejam com nameservers ativos na mesma conta Cloudflare do Worker `sincro`.
 2. **Antes de vincular**: verifique todos os registros de DNS existentes nas duas zonas para **preservar integralmente**:
    - Registros `MX`, `TXT` (`SPF`, `DKIM`, `DMARC`, Google/Microsoft/etc.), `SRV`, e subdomínios de terceiros/e-mail (`mail.`, `smtp.`, `autodiscover.`, etc.).
-   - Remova apenas eventuais registros `A`, `AAAA` ou `CNAME` antigos e conflitantes nos **5 hostnames exatos** abaixo (`@`/`connectpood.com.br`, `www.connectpood.com.br`, `@`/`mhcelulares.com.br`, `www.mhcelulares.com.br`, `app.mhcelulares.com.br`).
+   - Remova apenas eventuais registros `A`, `AAAA` ou `CNAME` antigos e conflitantes nos **6 hostnames exatos** abaixo (`@`/`connectpood.com.br`, `www.connectpood.com.br`, `@`/`mhcelulares.com.br`, `www.mhcelulares.com.br`, `app.mhcelulares.com.br`, `app.connectpood.com.br`).
 3. No momento da ativação, adicione o bloco `routes` em `wrangler.jsonc` (mantido fora antes da ativação para não falhar deploys enquanto as zonas externas não estiverem na Cloudflare):
    ```jsonc
    "routes": [
      { "pattern": "app.mhcelulares.com.br", "custom_domain": true },
+     { "pattern": "app.connectpood.com.br", "custom_domain": true },
      { "pattern": "mhcelulares.com.br", "custom_domain": true },
      { "pattern": "www.mhcelulares.com.br", "custom_domain": true },
      { "pattern": "connectpood.com.br", "custom_domain": true },
@@ -249,7 +253,7 @@ O `npm run build:vinext` gera `dist/server/wrangler.json` a partir do `wrangler.
 2. **Descoberta do slug**: rodar a query SQL da Seção 2 para confirmar `STORE_CATALOG_SLUG`, `STORE_ORGANIZATION_ID` e `STORE_BUSINESS_UNIT_ID`.
 3. **Configurar variáveis/secrets**: definir em CI/build e via `wrangler secret put` no Worker `sincro` todas as variáveis da Seção 3 (mantendo `ALLOWED_LEGACY_HOSTS` durante a transição).
 4. **Supabase Auth**: atualizar `Site URL` e `Redirect URLs` conforme Seção 4.
-5. **DNS e Custom Domains**: confirmar preservação de `MX`/`TXT`/e-mail nas duas zonas, adicionar o bloco `routes` com os 5 `custom_domain: true` em `wrangler.jsonc`.
+5. **DNS e Custom Domains**: confirmar preservação de `MX`/`TXT`/e-mail nas duas zonas, adicionar o bloco `routes` com os 6 `custom_domain: true` em `wrangler.jsonc`.
 6. **Build e Deploy**: executar `npm run build:vinext` e `npm run deploy:vinext`.
 7. **Validação completa**: executar o checklist da Seção 7 antes de encerrar a janela de transição (`ALLOWED_LEGACY_HOSTS` e `workers_dev`).
 
@@ -261,6 +265,7 @@ O `npm run build:vinext` gera `dist/server/wrangler.json` a partir do `wrangler.
 - Acessar `https://connectpood.com.br/loja/outro-slug`, `/login`, `/dashboard`, `/acompanhar/0123456789abcdef` → todos retornam `404`.
 - Abrir `https://mhcelulares.com.br/` → carrega a consulta pública da Assistência MH; colar código ou link abre `/acompanhar/[token]` no domínio `mhcelulares.com.br`; token inválido retorna `404`; `/login`, `/dashboard` e `/loja/...` retornam `404`.
 - Abrir `https://app.mhcelulares.com.br/` → redireciona para `/login` quando deslogado; após login, segue `/selecionar-negocio` ou `/dashboard`; no painel de O.S., o link copiado/WhatsApp aponta para `https://mhcelulares.com.br/acompanhar/<token>`; `"Abrir site da loja"` abre `https://connectpood.com.br/`.
+- Selecionar `Loja e Delivery` em `app.mhcelulares.com.br` → abre `https://app.connectpood.com.br/dashboard` sem novo login; recarregar e abrir em aba separada mantém a sessão independente do host.
 - Testar fluxo completo de recuperação de senha em `https://app.mhcelulares.com.br/recuperar-senha` → e-mail chega apontando para `https://app.mhcelulares.com.br/auth/confirm?next=/redefinir-senha` e permite salvar nova senha.
 - Verificar entrega de e-mails corporativos nos dois domínios (`MX` / `SPF` / `DKIM`) após ajuste do DNS.
 

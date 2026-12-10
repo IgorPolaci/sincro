@@ -1,11 +1,13 @@
 import { redirect } from "next/navigation";
-import { MhLogo } from "@/components/brand/mh-logo";
 import { AppHeader } from "@/components/layouts/app-header";
+import { BrandLogo } from "@/components/brand/brand-logo";
 import { SetupRequired } from "@/components/shared/setup-required";
 import { isSupabaseConfigured } from "@/lib/env";
 import { requireProfile } from "@/lib/auth";
-import { MH_BRAND, normalizeBrandName } from "@/lib/brand";
+import { normalizeBrandName } from "@/lib/brand";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { getUnitBrand } from "@/lib/unit-brand";
+import { getAdministrativeAppUrl } from "@/lib/domains";
 import { getMyPermissions, isOrgAdmin } from "@/lib/access";
 import { hasPermissionRequirement } from "@/lib/route-access";
 import { createClient } from "@/lib/supabase/server";
@@ -38,6 +40,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         : normalizeBrandName(unitContext.current.name, unitContext.current.name),
   };
   const isAssistance = currentUnit.type === "TECHNICAL_ASSISTANCE";
+  const brand = await getUnitBrand(currentUnit);
   let alerts: DashboardAlert[] = [];
   if (
     isAssistance &&
@@ -58,6 +61,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
         name={profile.name}
         organization={normalizeBrandName(organization?.name)}
         currentUnit={currentUnit}
+        brand={brand}
+        selectionHref={getAdministrativeAppUrl("TECHNICAL_ASSISTANCE", "/selecionar-negocio")}
         permissions={permissions}
         canSwitchUnit={unitContext.canSwitchUnit}
         canReturnToSelection={unitContext.canSwitchUnit || orgAdmin}
@@ -74,9 +79,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
       {isAssistance && (
         <footer className="border-t border-white/8 py-3.5 print:hidden">
           <div className="mx-auto flex max-w-[1380px] items-center justify-center gap-3 px-4 text-xs text-slate-500 sm:px-6 lg:px-8">
-            <MhLogo variant="monogram" size={28} />
+            <BrandLogo brand={brand} size={28} />
             <span>
-              {MH_BRAND.name} · © {new Date().getFullYear()}
+              {brand.name} · © {new Date().getFullYear()}
             </span>
           </div>
         </footer>

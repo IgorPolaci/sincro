@@ -15,7 +15,6 @@ import {
   Home,
   LogOut,
   Menu,
-  MessageCircleMore,
   Package,
   Repeat2,
   Settings,
@@ -29,8 +28,9 @@ import {
   X,
 } from "lucide-react";
 import { logout } from "@/features/auth/actions";
-import { MhLogo } from "@/components/brand/mh-logo";
-import { BRAND_NAME } from "@/lib/brand";
+import { BrandLogo } from "@/components/brand/brand-logo";
+import { MH_BRAND, type BrandIdentity } from "@/lib/brand";
+import { getAdministrativeAppUrl } from "@/lib/domains";
 import type { BusinessUnit } from "@/lib/business-units";
 import type { Permission } from "@/lib/permission-catalog";
 import {
@@ -68,6 +68,14 @@ export function AppHeader({
   name,
   organization,
   currentUnit,
+  brand = {
+    name: MH_BRAND.name,
+    tagline: MH_BRAND.tagline,
+    logo: MH_BRAND.mark,
+    mark: MH_BRAND.mark,
+    fallback: "MH",
+  },
+  selectionHref = getAdministrativeAppUrl("TECHNICAL_ASSISTANCE", "/selecionar-negocio"),
   permissions,
   canSwitchUnit = true,
   canReturnToSelection,
@@ -77,6 +85,8 @@ export function AppHeader({
   name: string;
   organization: string;
   currentUnit: BusinessUnit | null;
+  brand?: BrandIdentity;
+  selectionHref?: string;
   permissions: readonly Permission[];
   canSwitchUnit?: boolean;
   canReturnToSelection?: boolean;
@@ -150,14 +160,8 @@ export function AppHeader({
           onClick={closeMenu}
           className="mr-2 flex shrink-0 items-center gap-2.5 font-black tracking-tight text-white"
         >
-          {isDelivery ? (
-            <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-[#ff3b30] text-[#ff3b30]">
-              <MessageCircleMore className="h-4 w-4" />
-            </span>
-          ) : (
-            <MhLogo variant="mark" size={36} priority />
-          )}
-          <span className="hidden text-sm font-bold tracking-tight whitespace-nowrap sm:inline">{BRAND_NAME}</span>
+          <BrandLogo brand={brand} size={36} />
+          <span className="hidden text-sm font-bold tracking-tight whitespace-nowrap sm:inline">{brand.name}</span>
         </Link>
         <nav className="hidden h-full items-center gap-1 lg:flex" aria-label="Navegação principal">
           <TopLink href="/dashboard" label="Início" icon={Home} active={path === "/dashboard"} onSelect={closeMenu} />
@@ -258,7 +262,7 @@ export function AppHeader({
             {profileMenuOpen && (
               <div className="app-dropdown right-0 w-64" role="menu">
                 <div className="border-b border-white/8 p-3">
-                  <p className="truncate text-sm font-semibold text-white">{organization}</p>
+                  <p className="truncate text-sm font-semibold text-white">{isDelivery ? brand.name : organization}</p>
                   <p className="mt-1 truncate text-xs text-slate-500">
                     {currentUnit?.type === "STORE_DELIVERY" ? "Loja e Delivery" : "Assistência Técnica"}
                   </p>
@@ -276,7 +280,7 @@ export function AppHeader({
                   </Link>
                 )}
                 {showSelectionLink && (
-                  <Link href="/selecionar-negocio" onClick={closeMenu} className="app-dropdown-item" role="menuitem">
+                  <Link href={selectionHref} onClick={closeMenu} className="app-dropdown-item" role="menuitem">
                     <Repeat2 />
                     {canSwitchUnit ? "Trocar negócio" : "Voltar à seleção"}
                   </Link>
@@ -370,7 +374,7 @@ export function AppHeader({
             )}
             {showSelectionLink && (
               <MobileLink
-                href="/selecionar-negocio"
+                href={selectionHref}
                 label={canSwitchUnit ? "Trocar negócio" : "Voltar à seleção"}
                 icon={Repeat2}
                 close={() => setMobileOpen(false)}

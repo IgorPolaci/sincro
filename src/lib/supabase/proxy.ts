@@ -21,6 +21,9 @@ function resolveRedirectOrigin(
   if (classification.kind === "APP" && config.appOrigin) {
     return config.appOrigin;
   }
+  if (classification.kind === "DELIVERY_APP" && config.deliveryAppOrigin) {
+    return config.deliveryAppOrigin;
+  }
   if (classification.kind === "STORE" && config.storeOrigin) {
     return config.storeOrigin;
   }

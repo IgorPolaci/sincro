@@ -8,6 +8,7 @@ import { cookies,headers } from "next/headers";
 import { recordAuthEvent } from "@/services/auth-audit";
 import { rateLimit } from "@/lib/rate-limit";
 import { classifyHost, getDomainConfig, resolveRequestHost } from "@/lib/domains";
+import { issueBusinessUnitHandoff } from "@/lib/business-unit-handoff";
 
 async function assertPanelHost(): Promise<boolean> {
   const requestHeaders = await headers();
@@ -40,7 +41,7 @@ async function redirectAfterAuth(supabase: Awaited<ReturnType<typeof createClien
   const [{ data: units }, { data: isAdmin }] = await Promise.all([
     supabase
       .from("business_units")
-      .select("id")
+      .select("id,type")
       .eq("active", true)
       .order("type"),
     supabase.rpc("is_org_admin"),
@@ -51,6 +52,15 @@ async function redirectAfterAuth(supabase: Awaited<ReturnType<typeof createClien
   }
 
   if (units && units.length === 1) {
+    const unit = units[0];
+    const requestHeaders = await headers();
+    const config = getDomainConfig();
+    const host = resolveRequestHost(requestHeaders, undefined, config);
+    const classification = classifyHost(host, config);
+    const targetKind = unit.type === "STORE_DELIVERY" ? "DELIVERY_APP" : "APP";
+    if (classification.kind !== targetKind && classification.kind !== "LEGACY_LOCAL") {
+      redirect(await issueBusinessUnitHandoff(unit.id, unit.type === "STORE_DELIVERY" ? "DELIVERY" : "ASSISTANCE"));
+    }
     (await cookies()).set("sincro_business_unit", units[0].id, {
       httpOnly: true,
       sameSite: "lax",

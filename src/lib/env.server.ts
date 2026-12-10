@@ -19,6 +19,7 @@ const optionalUuid = z.preprocess(
 
 const serverEnvSchema = z.object({
   APP_URL: z.url(),
+  DELIVERY_APP_URL: optionalUrl,
   MH_PUBLIC_URL: optionalUrl,
   STORE_PUBLIC_URL: optionalUrl,
   STORE_CATALOG_SLUG: z.preprocess(
@@ -42,6 +43,7 @@ const serverEnvSchema = z.object({
 export function getServerEnv() {
   return serverEnvSchema.parse({
     APP_URL: process.env.APP_URL,
+    DELIVERY_APP_URL: process.env.DELIVERY_APP_URL,
     MH_PUBLIC_URL: process.env.MH_PUBLIC_URL,
     STORE_PUBLIC_URL: process.env.STORE_PUBLIC_URL,
     STORE_CATALOG_SLUG: process.env.STORE_CATALOG_SLUG,

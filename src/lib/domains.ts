@@ -2,19 +2,29 @@ const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{1,120}$/;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export type HostSurface = "WWW_REDIRECT" | "STORE" | "MH_PUBLIC" | "APP" | "LEGACY_LOCAL" | "UNKNOWN";
+export type HostSurface =
+  | "WWW_REDIRECT"
+  | "STORE"
+  | "MH_PUBLIC"
+  | "APP"
+  | "DELIVERY_APP"
+  | "LEGACY_LOCAL"
+  | "UNKNOWN";
 
 export type HostClassification =
   | { kind: "WWW_REDIRECT"; host: string; targetOrigin: string; canonicalHost: string; brand: "STORE" | "MH_PUBLIC" }
   | { kind: "STORE"; host: string }
   | { kind: "MH_PUBLIC"; host: string }
   | { kind: "APP"; host: string }
+  | { kind: "DELIVERY_APP"; host: string }
   | { kind: "LEGACY_LOCAL"; host: string }
   | { kind: "UNKNOWN"; host: string };
 
 export type DomainConfig = {
   appOrigin: string | null;
   appHost: string | null;
+  deliveryAppOrigin: string | null;
+  deliveryAppHost: string | null;
   mhOrigin: string | null;
   mhHost: string | null;
   storeOrigin: string | null;
@@ -87,6 +97,9 @@ export function extractHostname(rawHost: string | null | undefined): string | nu
 
 export function getDomainConfig(): DomainConfig {
   const appParsed = parseOriginUrl(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL);
+  const deliveryAppParsed = parseOriginUrl(
+    process.env.DELIVERY_APP_URL || process.env.NEXT_PUBLIC_DELIVERY_APP_URL,
+  );
   const mhParsed = parseOriginUrl(
     process.env.MH_PUBLIC_URL || process.env.NEXT_PUBLIC_MH_SITE_URL || process.env.NEXT_PUBLIC_SITE_URL,
   );
@@ -102,6 +115,8 @@ export function getDomainConfig(): DomainConfig {
   return {
     appOrigin: appParsed?.origin ?? null,
     appHost: appParsed?.hostname ?? null,
+    deliveryAppOrigin: deliveryAppParsed?.origin ?? null,
+    deliveryAppHost: deliveryAppParsed?.hostname ?? null,
     mhOrigin: mhParsed?.origin ?? null,
     mhHost: mhParsed?.hostname ?? null,
     storeOrigin: storeParsed?.origin ?? null,
@@ -126,6 +141,7 @@ function hostMatchesPattern(hostname: string, pattern: string): boolean {
 function isKnownConfigHost(hostname: string, config: DomainConfig): boolean {
   if (LOCAL_HOSTNAMES.has(hostname)) return true;
   if (config.appHost && hostname === config.appHost) return true;
+  if (config.deliveryAppHost && hostname === config.deliveryAppHost) return true;
   if (config.mhHost && (hostname === config.mhHost || hostname === `www.${config.mhHost}`)) return true;
   if (config.storeHost && (hostname === config.storeHost || hostname === `www.${config.storeHost}`)) return true;
   return config.legacyAllowedHosts.some((pattern) => hostMatchesPattern(hostname, pattern));
@@ -217,6 +233,10 @@ export function classifyHost(rawHost: string | null | undefined, config = getDom
     return { kind: "APP", host };
   }
 
+  if (config.deliveryAppHost && host === config.deliveryAppHost) {
+    return { kind: "DELIVERY_APP", host };
+  }
+
   if (config.legacyAllowedHosts.some((pattern) => hostMatchesPattern(host, pattern))) {
     return { kind: "LEGACY_LOCAL", host };
   }
@@ -248,7 +268,8 @@ export function isRecoveryOrCallbackPath(pathname: string): boolean {
     pathname === "/redefinir-senha" ||
     pathname.startsWith("/redefinir-senha/") ||
     pathname === "/auth/confirm" ||
-    pathname.startsWith("/auth/confirm/")
+    pathname.startsWith("/auth/confirm/") ||
+    pathname === "/auth/unit-switch"
   );
 }
 
@@ -261,6 +282,37 @@ export function isAppPublicPath(pathname: string): boolean {
     pathname === "/acompanhar" ||
     pathname.startsWith("/acompanhar/") ||
     pathname === "/api/health"
+  );
+}
+
+export function isDeliveryPath(pathname: string): boolean {
+  const cleanPath = normalizePathWithoutTrailingSlash(pathname || "/");
+  return [
+    "/ecommerce",
+    "/pedidos",
+    "/vendas",
+    "/produtos",
+    "/estoque",
+    "/delivery",
+    "/financeiro",
+  ].some((prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`));
+}
+
+function isCentralPanelPath(pathname: string): boolean {
+  const cleanPath = normalizePathWithoutTrailingSlash(pathname || "/");
+  return (
+    cleanPath === "/login" ||
+    cleanPath.startsWith("/login/") ||
+    cleanPath === "/recuperar-senha" ||
+    cleanPath.startsWith("/recuperar-senha/") ||
+    cleanPath === "/redefinir-senha" ||
+    cleanPath.startsWith("/redefinir-senha/") ||
+    cleanPath === "/auth/confirm" ||
+    cleanPath.startsWith("/auth/confirm/") ||
+    cleanPath === "/selecionar-negocio" ||
+    cleanPath.startsWith("/selecionar-negocio/") ||
+    cleanPath === "/admin" ||
+    cleanPath.startsWith("/admin/")
   );
 }
 
@@ -355,7 +407,23 @@ export function evaluateHostRoutePolicy(
     return { action: "not_found" };
   }
 
-  if (classification.kind === "APP") {
+  if (classification.kind === "APP" || classification.kind === "DELIVERY_APP") {
+    if (classification.kind === "APP" && config.deliveryAppOrigin && isDeliveryPath(cleanPath)) {
+      return {
+        action: "redirect",
+        status: 308,
+        destination: `${config.deliveryAppOrigin}${cleanPath}${cleanSearch}`,
+      };
+    }
+
+    if (classification.kind === "DELIVERY_APP" && config.appOrigin && isCentralPanelPath(cleanPath)) {
+      return {
+        action: "redirect",
+        status: 308,
+        destination: `${config.appOrigin}${cleanPath}${cleanSearch}`,
+      };
+    }
+
     if (
       config.mhOrigin &&
       config.mhHost &&
@@ -417,6 +485,27 @@ export function getPublicMhOrigin(): string {
 export function getPublicStoreOrigin(): string {
   const parsed = parseOriginUrl(process.env.STORE_PUBLIC_URL || process.env.NEXT_PUBLIC_STORE_URL);
   return parsed?.origin ?? "";
+}
+
+export function getDeliveryAppOrigin(): string {
+  const parsed = parseOriginUrl(
+    process.env.DELIVERY_APP_URL || process.env.NEXT_PUBLIC_DELIVERY_APP_URL,
+  );
+  return parsed?.origin ?? "";
+}
+
+export function getCentralAppOrigin(): string {
+  const parsed = parseOriginUrl(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL);
+  return parsed?.origin ?? "";
+}
+
+export function getAdministrativeAppUrl(
+  unitType: "TECHNICAL_ASSISTANCE" | "STORE_DELIVERY",
+  path = "/",
+): string {
+  const origin = unitType === "STORE_DELIVERY" ? getDeliveryAppOrigin() : getCentralAppOrigin();
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  return origin ? `${origin}${cleanPath}` : cleanPath;
 }
 
 export function getPublicStoreUrl(slug: string | null | undefined, path = ""): string {

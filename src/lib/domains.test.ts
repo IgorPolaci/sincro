@@ -12,6 +12,8 @@ import {
 const prodConfig: DomainConfig = {
   appOrigin: "https://app.mhcelulares.com.br",
   appHost: "app.mhcelulares.com.br",
+  deliveryAppOrigin: "https://app.connectpood.com.br",
+  deliveryAppHost: "app.connectpood.com.br",
   mhOrigin: "https://mhcelulares.com.br",
   mhHost: "mhcelulares.com.br",
   storeOrigin: "https://connectpood.com.br",

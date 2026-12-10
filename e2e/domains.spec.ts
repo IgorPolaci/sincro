@@ -5,6 +5,7 @@ const STORE_WWW = "www.connectpood.com.br";
 const MH_HOST = "mhcelulares.com.br";
 const MH_WWW = "www.mhcelulares.com.br";
 const APP_HOST = "app.mhcelulares.com.br";
+const DELIVERY_APP_HOST = "app.connectpood.com.br";
 
 function hostHeaders(host: string) {
   return { Host: host };
@@ -156,6 +157,36 @@ test.describe("Multi-domain routing & host isolation", () => {
     });
     expect(legacyTracking.status()).toBe(308);
     expect(legacyTracking.headers().location).toBe(`https://${MH_HOST}/acompanhar/0123456789abcdef?origem=legacy`);
+
+    const legacyDelivery = await request.get("/ecommerce?tab=products", {
+      headers: hostHeaders(APP_HOST),
+      maxRedirects: 0,
+    });
+    expect(legacyDelivery.status()).toBe(308);
+    expect(legacyDelivery.headers().location).toBe(`https://${DELIVERY_APP_HOST}/ecommerce?tab=products`);
+  });
+
+  test("dedicated Delivery panel keeps central auth and Connect Pood metadata", async ({ request }) => {
+    const root = await request.get("/", {
+      headers: hostHeaders(DELIVERY_APP_HOST),
+      maxRedirects: 0,
+    });
+    expect([302, 307]).toContain(root.status());
+    expect(root.headers().location).toBe(`https://${APP_HOST}/login`);
+
+    const login = await request.get("/login", {
+      headers: hostHeaders(DELIVERY_APP_HOST),
+      maxRedirects: 0,
+    });
+    expect(login.status()).toBe(308);
+    expect(login.headers().location).toBe(`https://${APP_HOST}/login`);
+
+    const icon = await request.get("/brand/cp-mark.svg", {
+      headers: hostHeaders(DELIVERY_APP_HOST),
+      maxRedirects: 0,
+    });
+    expect(icon.status()).toBe(200);
+    expect(await icon.text()).toContain("Connect Pood");
   });
 
   test("preserves localhost, legacy allowed hosts, static assets & blocks unknown hosts", async ({

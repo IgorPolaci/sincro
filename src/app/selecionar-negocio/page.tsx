@@ -1,13 +1,15 @@
-import { LogOut, ShieldAlert, ShoppingBag, Users, Wrench } from "lucide-react";
+import { LogOut, ShieldAlert, Users, Wrench } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MhLogo } from "@/components/brand/mh-logo";
+import { BrandLogo } from "@/components/brand/brand-logo";
 import { logout } from "@/features/auth/actions";
 import { selectBusinessUnit } from "@/features/business-units/actions";
 import { hasOrgPermission, isOrgAdmin } from "@/lib/access";
 import { requireProfile } from "@/lib/auth";
-import { BRAND_NAME, normalizeBrandName } from "@/lib/brand";
+import { BRAND_NAME, CONNECT_POOD_BRAND, getBrandForUnit, normalizeBrandName } from "@/lib/brand";
 import { getBusinessUnitContext, type BusinessUnit } from "@/lib/business-units";
+import { getUnitBrand } from "@/lib/unit-brand";
 
 export const metadata = { title: "Selecionar negócio" };
 
@@ -28,6 +30,8 @@ export default async function SelectBusinessPage({
 
   const canManageOrgUsers = admin && canManageUsers;
   const { units, hadRevokedSelection } = unitContext;
+  const deliveryUnit = units.find((unit) => unit.type === "STORE_DELIVERY");
+  const deliveryBrand = deliveryUnit ? await getUnitBrand(deliveryUnit) : CONNECT_POOD_BRAND;
   const accessDenied = resolvedSearchParams.acesso === "negado";
   const unitRevoked = resolvedSearchParams.motivo === "unidade-revogada" || hadRevokedSelection;
 
@@ -104,7 +108,11 @@ export default async function SelectBusinessPage({
         {units.length > 0 ? (
           <div className="grid gap-6 md:grid-cols-2">
             {units.map((unit) => (
-              <BusinessChoice key={unit.id} unit={unit} />
+              <BusinessChoice
+                key={unit.id}
+                unit={unit}
+                brand={unit.type === "STORE_DELIVERY" ? deliveryBrand : getBrandForUnit(unit.type)}
+              />
             ))}
           </div>
         ) : (
@@ -134,7 +142,7 @@ export default async function SelectBusinessPage({
   );
 }
 
-function BusinessChoice({ unit }: { unit: BusinessUnit }) {
+function BusinessChoice({ unit, brand }: { unit: BusinessUnit; brand: ReturnType<typeof getBrandForUnit> }) {
   const assistance = unit.type === "TECHNICAL_ASSISTANCE";
   const displayName =
     assistance && unit.name === "Assistência Técnica" ? BRAND_NAME : normalizeBrandName(unit.name, unit.name);
@@ -175,10 +183,8 @@ function BusinessChoice({ unit }: { unit: BusinessUnit }) {
       <input type="hidden" name="businessUnitId" value={unit.id} />
       <input type="hidden" name="returnTo" value="/dashboard" />
       <button className="group flex min-h-72 w-full cursor-pointer flex-col rounded-2xl border border-[#2A2C31] bg-[#17181B] p-7 text-left shadow-xl shadow-black/30 transition hover:-translate-y-1 hover:border-emerald-500/45">
-        <span className="inline-flex w-fit rounded-2xl bg-emerald-500/15 p-4 text-emerald-400">
-          <ShoppingBag className="h-8 w-8" />
-        </span>
-        <h2 className="mt-6 text-2xl font-bold text-white">{displayName}</h2>
+          <BrandLogo brand={brand} size={56} />
+        <h2 className="mt-6 text-2xl font-bold text-white">{brand.name}</h2>
         <p className="mt-3 flex-1 text-sm leading-6 text-[#8E9196]">
           Pedidos, catálogo online, PDV, preparo, entrega ou retirada, cupons, fidelidade e operação comercial.
         </p>
