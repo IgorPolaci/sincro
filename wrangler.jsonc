@@ -5,6 +5,13 @@
   "compatibility_flags": ["nodejs_compat"],
   "main": "vinext/server/fetch-handler",
   "workers_dev": true,
+  "routes": [
+    { "pattern": "app.mhcelulares.com.br", "custom_domain": true },
+    { "pattern": "mhcelulares.com.br", "custom_domain": true },
+    { "pattern": "www.mhcelulares.com.br", "custom_domain": true },
+    { "pattern": "connectpood.com.br", "custom_domain": true },
+    { "pattern": "www.connectpood.com.br", "custom_domain": true }
+  ],
   "assets": {
     "directory": "dist/client",
     "html_handling": "none",
