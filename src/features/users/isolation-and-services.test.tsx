@@ -25,6 +25,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
     get: mockCookieGet,
     delete: mockCookieDelete,

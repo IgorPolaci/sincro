@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { BackButton } from "@/components/shared/back-button";
+import { resolveBoundStoreForRequest } from "@/lib/public-store";
 import { createClient } from "@/lib/supabase/server";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -19,6 +20,7 @@ type PublicOrderItem = {
 type PublicOrder = {
   number: string;
   code: string;
+  store_slug?: string | null;
   customer_name: string;
   status: string;
   fulfillment: string;
@@ -43,15 +45,49 @@ const labels: Record<string, string> = {
 
 export default async function TrackOrderPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
+  const cleanCode = code?.trim();
+  if (!cleanCode || cleanCode.length > 40) notFound();
+
+  const context = await resolveBoundStoreForRequest();
+  if (context.surface === "MH_PUBLIC" || context.surface === "UNKNOWN") {
+    notFound();
+  }
+  if (context.isStoreDomain && !context.boundSlug) {
+    notFound();
+  }
+
   const supabase = await createClient();
-  const { data } = await supabase.rpc("get_public_order", { p_code: code });
+  const { data } = await supabase.rpc("get_public_order", { p_code: cleanCode });
   if (!data) notFound();
   const order = data as PublicOrder;
+
+  if (context.isStoreDomain) {
+    const orderSlug = order.store_slug?.trim().toLowerCase();
+    if (!orderSlug || orderSlug !== context.boundSlug) {
+      notFound();
+    }
+    if (context.organizationId || context.businessUnitId) {
+      const { data: bindingOk, error: bindingError } = await supabase.rpc("verify_public_store_binding", {
+        p_slug: orderSlug,
+        p_organization_id: context.organizationId ?? undefined,
+        p_business_unit_id: context.businessUnitId ?? undefined,
+      });
+      if (bindingError || bindingOk !== true) {
+        notFound();
+      }
+    }
+  }
+
+  const fallbackHref = context.isStoreDomain
+    ? "/"
+    : order.store_slug
+      ? `/loja/${order.store_slug}`
+      : "/";
 
   return (
     <main className="mx-auto flex min-h-screen max-w-xl items-center p-5">
       <div className="w-full rounded-2xl border bg-white p-8 shadow-sm">
-        <BackButton fallbackHref="/" tone="light" className="mb-5" />
+        <BackButton fallbackHref={fallbackHref} tone="light" className="mb-5" />
         <p className="text-muted text-sm">Pedido #{order.number}</p>
         <h1 className="mt-2 text-2xl font-bold">Olá, {order.customer_name}</h1>
 

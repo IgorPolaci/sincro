@@ -140,3 +140,132 @@ curl -X POST http://127.0.0.1:8787/cdn-cgi/local/explorer/api/local/observabilit
   -H "Content-Type: application/json" \
   -d '{"sql":"SELECT name, outcome, duration_ms FROM spans WHERE parent_id IS NULL ORDER BY start_time DESC LIMIT 20"}'
 ```
+
+---
+
+## Domínios Públicos (MH e Connect Pood) e Painel (`app.mhcelulares.com.br`)
+
+### 1. Arquitetura em Produção (1 Worker, 3 Superfícies, 5 Hosts)
+
+Um único Worker Cloudflare (`name: "sincro"`) atende todas as origens, isolando rotas, links, cookies e cache (`Vary: Host`) por hostname recebido:
+
+| Host | Papel / Superfície | Comportamento |
+| --- | --- | --- |
+| `connectpood.com.br` | Vitrine pública Loja/Delivery | Raiz `/` serve internamente `/loja/<STORE_CATALOG_SLUG>` mantendo `connectpood.com.br/` no navegador. Permite `/pedido/[code]` (somente da loja vinculada). Bloqueia catálogos alheios e rotas do painel/MH com `404`. |
+| `www.connectpood.com.br` | Redirecionamento canônico | Redireciona (`308`) para `https://connectpood.com.br` preservando caminho e query. |
+| `mhcelulares.com.br` | Portal público Assistência MH | Raiz `/` exibe consulta por código ou link colado e abre `/acompanhar/[token]`. Bloqueia painel e loja com `404`. |
+| `www.mhcelulares.com.br` | Redirecionamento canônico | Redireciona (`308`) para `https://mhcelulares.com.br` preservando caminho e query. |
+| `app.mhcelulares.com.br` | Painel administrativo e Auth | `/` direciona para `/login`, `/selecionar-negocio` ou `/dashboard`. Centraliza login, recuperação de senha e `/auth/confirm`. |
+
+### 2. Como Descobrir o `catalog_slug` Real no Supabase (Nunca Deduzir pelo Domínio)
+
+Antes de configurar `STORE_CATALOG_SLUG`, consulte diretamente o banco de produção via Supabase SQL Editor:
+
+```sql
+select
+  o.id as organization_id,
+  o.name as organization_name,
+  o.catalog_slug,
+  bu.id as business_unit_id,
+  bu.name as unit_name,
+  bu.type,
+  bu.active
+from public.organizations o
+join public.business_units bu
+  on bu.organization_id = o.id
+where bu.type = 'STORE_DELIVERY'
+  and o.active = true
+  and bu.active = true;
+```
+
+Anote os valores exatos retornados:
+- `catalog_slug` → `STORE_CATALOG_SLUG`
+- `organization_id` → `STORE_ORGANIZATION_ID` (verificação estrita via `verify_public_store_binding`)
+- `business_unit_id` → `STORE_BUSINESS_UNIT_ID` (verificação estrita via `verify_public_store_binding`)
+
+### 3. Variáveis de Ambiente (Build vs. Runtime)
+
+| Variável | Build (`npm run build:vinext`) | Runtime (Worker) | Valor de Produção | Finalidade |
+| --- | --- | --- | --- | --- |
+| `APP_URL` | Recomendada | **Obrigatória** | `https://app.mhcelulares.com.br` | Origem do painel; usada em `redirectTo` de recuperação de senha. |
+| `NEXT_PUBLIC_APP_URL` | Opcional | Opcional | `https://app.mhcelulares.com.br` | Espelho client opcional da origem do painel. |
+| `MH_PUBLIC_URL` | Opcional | **Obrigatória** | `https://mhcelulares.com.br` | Identificação do host público MH no servidor/proxy. |
+| `NEXT_PUBLIC_MH_SITE_URL` | **Obrigatória** | **Obrigatória** | `https://mhcelulares.com.br` | Garante que links copiados e WhatsApp gerados no painel usem sempre `https://mhcelulares.com.br/acompanhar/<token>`. |
+| `NEXT_PUBLIC_SITE_URL` | Compatibilidade | Compatibilidade | `https://mhcelulares.com.br` | Fallback legado mantido em paralelo. |
+| `STORE_PUBLIC_URL` | Opcional | **Obrigatória** | `https://connectpood.com.br` | Origem canônica da vitrine em redirects e atalhos server. |
+| `NEXT_PUBLIC_STORE_URL` | **Obrigatória** | **Obrigatória** | `https://connectpood.com.br` | Atualiza `"Abrir site da loja"`, `"Abrir loja"`, `"Ver catálogo"` e links de pedido no painel. |
+| `STORE_CATALOG_SLUG` | Não necessária | **Obrigatória** | `<valor de organizations.catalog_slug>` | Slug real da vitrine Connect Pood (nunca deduzido do domínio). |
+| `STORE_ORGANIZATION_ID` | Não necessária | Recomendada | `<uuid de organizations.id>` | Bloqueia discrepância de organização no servidor. |
+| `STORE_BUSINESS_UNIT_ID` | Não necessária | Recomendada | `<uuid de business_units.id>` | Bloqueia discrepância de unidade `STORE_DELIVERY`. |
+| `ALLOWED_LEGACY_HOSTS` | Não necessária | Transição | `sincro.<subdominio>.workers.dev` | Permite acesso legado em `workers.dev` durante a janela de transição (`localhost` e `127.0.0.1` são sempre permitidos em dev). |
+| `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | **Obrigatória** | **Obrigatória** | `<mesma chave base64 32 bytes>` | Mantém Server Actions válidas entre builds. |
+
+> **Atenção**: Sempre que alterar `NEXT_PUBLIC_*`, gere novo build (`npm run build:vinext`) antes do `wrangler deploy`, pois Vite embute variáveis `NEXT_PUBLIC_*` no bundle do cliente em tempo de build.
+
+### 4. Configuração do Supabase Auth
+
+Em **Authentication → URL Configuration**:
+
+- **Site URL**:
+  ```text
+  https://app.mhcelulares.com.br
+  ```
+- **Redirect URLs**:
+  ```text
+  https://app.mhcelulares.com.br/auth/confirm
+  https://app.mhcelulares.com.br/redefinir-senha
+  https://app.mhcelulares.com.br/**
+  http://localhost:3000/auth/confirm
+  http://127.0.0.1:8787/auth/confirm
+  ```
+  *(Durante a transição, mantenha também `https://sincro.<subdominio>.workers.dev/auth/confirm` até validar a migração completa.)*
+
+### 5. Vínculo dos 5 Hosts no Cloudflare Workers e Preservação em Novos Deploys
+
+O `npm run build:vinext` gera `dist/server/wrangler.json` a partir do `wrangler.jsonc` da raiz. **Se você configurar Custom Domains apenas pelo Dashboard da Cloudflare e depois executar `wrangler deploy` sem declarar `routes` no `wrangler.jsonc`**, um deploy subsequente com lista de rotas divergente pode sobrescrever ou exigir conciliação manual.
+
+**Como preservar de forma declarativa após as zonas DNS estarem no Cloudflare**:
+
+1. Garanta que os domínios `mhcelulares.com.br` e `connectpood.com.br` estejam com nameservers ativos na mesma conta Cloudflare do Worker `sincro`.
+2. **Antes de vincular**: verifique todos os registros de DNS existentes nas duas zonas para **preservar integralmente**:
+   - Registros `MX`, `TXT` (`SPF`, `DKIM`, `DMARC`, Google/Microsoft/etc.), `SRV`, e subdomínios de terceiros/e-mail (`mail.`, `smtp.`, `autodiscover.`, etc.).
+   - Remova apenas eventuais registros `A`, `AAAA` ou `CNAME` antigos e conflitantes nos **5 hostnames exatos** abaixo (`@`/`connectpood.com.br`, `www.connectpood.com.br`, `@`/`mhcelulares.com.br`, `www.mhcelulares.com.br`, `app.mhcelulares.com.br`).
+3. No momento da ativação, adicione o bloco `routes` em `wrangler.jsonc` (mantido fora antes da ativação para não falhar deploys enquanto as zonas externas não estiverem na Cloudflare):
+   ```jsonc
+   "routes": [
+     { "pattern": "app.mhcelulares.com.br", "custom_domain": true },
+     { "pattern": "mhcelulares.com.br", "custom_domain": true },
+     { "pattern": "www.mhcelulares.com.br", "custom_domain": true },
+     { "pattern": "connectpood.com.br", "custom_domain": true },
+     { "pattern": "www.connectpood.com.br", "custom_domain": true }
+   ]
+   ```
+   *(Nunca deixe `"routes": []` no arquivo depois de ativar os domínios.)*
+4. **Atenção ao HSTS**: `next.config.ts` envia `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`. Todos os subdomínios usados sob `mhcelulares.com.br` (ex.: `app.`, `www.`) e `connectpood.com.br` (`www.`) precisam ter certificado SSL/TLS ativo (`Full (strict)` no Cloudflare quando houver origem proxy, ou Custom Domain gerenciado pelo Workers) antes da ativação pública.
+
+### 6. Ordem de Ativação
+
+1. **Banco de dados**: aplicar a migration `supabase/migrations/202612100001_public_domain_store_binding.sql` no Supabase (`supabase db push --remote` ou SQL versionado equivalente) e validar que `verify_public_store_binding` e `get_public_order` respondem corretamente.
+2. **Descoberta do slug**: rodar a query SQL da Seção 2 para confirmar `STORE_CATALOG_SLUG`, `STORE_ORGANIZATION_ID` e `STORE_BUSINESS_UNIT_ID`.
+3. **Configurar variáveis/secrets**: definir em CI/build e via `wrangler secret put` no Worker `sincro` todas as variáveis da Seção 3 (mantendo `ALLOWED_LEGACY_HOSTS` durante a transição).
+4. **Supabase Auth**: atualizar `Site URL` e `Redirect URLs` conforme Seção 4.
+5. **DNS e Custom Domains**: confirmar preservação de `MX`/`TXT`/e-mail nas duas zonas, adicionar o bloco `routes` com os 5 `custom_domain: true` em `wrangler.jsonc`.
+6. **Build e Deploy**: executar `npm run build:vinext` e `npm run deploy:vinext`.
+7. **Validação completa**: executar o checklist da Seção 7 antes de encerrar a janela de transição (`ALLOWED_LEGACY_HOSTS` e `workers_dev`).
+
+### 7. Checklist de Validação Pós-Ativação
+
+- `curl -sI https://www.connectpood.com.br/produtos?ref=insta` → `308` com `Location: https://connectpood.com.br/produtos?ref=insta`.
+- `curl -sI https://www.mhcelulares.com.br/acompanhar/0123456789abcdef?origem=wa` → `308` com `Location: https://mhcelulares.com.br/acompanhar/0123456789abcdef?origem=wa`.
+- Abrir `https://connectpood.com.br/` → carrega a vitrine mantendo `connectpood.com.br/` na barra de endereços, imagens do Supabase Storage visíveis, e checkout funcional.
+- Acessar `https://connectpood.com.br/loja/outro-slug`, `/login`, `/dashboard`, `/acompanhar/0123456789abcdef` → todos retornam `404`.
+- Abrir `https://mhcelulares.com.br/` → carrega a consulta pública da Assistência MH; colar código ou link abre `/acompanhar/[token]` no domínio `mhcelulares.com.br`; token inválido retorna `404`; `/login`, `/dashboard` e `/loja/...` retornam `404`.
+- Abrir `https://app.mhcelulares.com.br/` → redireciona para `/login` quando deslogado; após login, segue `/selecionar-negocio` ou `/dashboard`; no painel de O.S., o link copiado/WhatsApp aponta para `https://mhcelulares.com.br/acompanhar/<token>`; `"Abrir site da loja"` abre `https://connectpood.com.br/`.
+- Testar fluxo completo de recuperação de senha em `https://app.mhcelulares.com.br/recuperar-senha` → e-mail chega apontando para `https://app.mhcelulares.com.br/auth/confirm?next=/redefinir-senha` e permite salvar nova senha.
+- Verificar entrega de e-mails corporativos nos dois domínios (`MX` / `SPF` / `DKIM`) após ajuste do DNS.
+
+### 8. Reversão (Rollback)
+
+1. **Rollback rápido de roteamento**: remover `routes` do `wrangler.jsonc` (ou desvincular os Custom Domains em **Workers & Pages → sincro → Settings → Domains & Routes**) e manter `workers.dev` ativo em `ALLOWED_LEGACY_HOSTS`.
+2. **Rollback de origem pública**: restaurar `Site URL` no Supabase Auth para a URL anterior caso seja necessário durante diagnóstico.
+3. **Rollback de código**: `git revert <commit>` + `npm run build:vinext` + `npm run deploy:vinext`. A migration `202612100001_public_domain_store_binding.sql` apenas adiciona `verify_public_store_binding` e acrescenta `store_slug` ao JSON de `get_public_order`, mantendo compatibilidade retroativa com versões anteriores da aplicação (não é necessário rollback destrutivo no banco).

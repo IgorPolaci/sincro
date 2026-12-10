@@ -7,6 +7,15 @@ import { getServerEnv } from "@/lib/env.server";
 import { cookies,headers } from "next/headers";
 import { recordAuthEvent } from "@/services/auth-audit";
 import { rateLimit } from "@/lib/rate-limit";
+import { classifyHost, getDomainConfig, resolveRequestHost } from "@/lib/domains";
+
+async function assertPanelHost(): Promise<boolean> {
+  const requestHeaders = await headers();
+  const config = getDomainConfig();
+  const host = resolveRequestHost(requestHeaders, undefined, config);
+  const classification = classifyHost(host, config);
+  return classification.kind === "APP" || classification.kind === "LEGACY_LOCAL";
+}
 
 export type AuthState = { error?: string };
 export type PasswordState = { error?: string; success?: string };
@@ -56,6 +65,7 @@ async function redirectAfterAuth(supabase: Awaited<ReturnType<typeof createClien
 }
 
 export async function login(_:AuthState,formData:FormData):Promise<AuthState>{
+  if(!(await assertPanelHost())) return {error:"Acesso administrativo não permitido neste domínio."};
   if(!isSupabaseConfigured()) return {error:"Configure as variáveis do Supabase antes de entrar."};
   const parsed=loginSchema.safeParse(Object.fromEntries(formData)); if(!parsed.success)return {error:parsed.error.issues[0]?.message};
   const limit=await rateLimit('login',parsed.data.email,10,900);if(!limit.allowed)return {error:`Muitas tentativas. Aguarde ${limit.retryAfter} segundos.`};
@@ -67,14 +77,19 @@ export async function login(_:AuthState,formData:FormData):Promise<AuthState>{
 }
 export async function logout(){const supabase=await createClient();await supabase.auth.signOut();(await cookies()).delete('sincro_business_unit');redirect("/login");}
 export async function requestPasswordReset(formData:FormData):Promise<void>{
+  if(!(await assertPanelHost())) return;
   const email=z.email().safeParse(formData.get("email"));if(!email.success)return;
   const limit=await rateLimit('password-reset',email.data,3,900);if(!limit.allowed)return;
   const { APP_URL }=getServerEnv();
-  const supabase=await createClient();await supabase.auth.resetPasswordForEmail(email.data,{redirectTo:`${APP_URL}/auth/confirm?next=/redefinir-senha`});
+  const panelOrigin = APP_URL.replace(/\/+$/, "");
+  const supabase=await createClient();await supabase.auth.resetPasswordForEmail(email.data,{redirectTo:`${panelOrigin}/auth/confirm?next=/redefinir-senha`});
 }
-export async function updatePassword(_:PasswordState,formData:FormData):Promise<PasswordState>{const parsed=passwordSchema.safeParse(Object.fromEntries(formData));if(!parsed.success)return {error:parsed.error.issues[0]?.message};const supabase=await createClient();const {data:{user}}=await supabase.auth.getUser();if(!user)return {error:'O link expirou ou esta sessão não é válida. Solicite uma nova recuperação.'};const {error}=await supabase.auth.updateUser({password:parsed.data.password});if(error)return {error:'Não foi possível atualizar a senha. Solicite um novo link.'};return {success:'Senha atualizada. Entre novamente para continuar.'};}
+export async function updatePassword(_:PasswordState,formData:FormData):Promise<PasswordState>{if(!(await assertPanelHost()))return {error:"Operação indisponível neste domínio."};const parsed=passwordSchema.safeParse(Object.fromEntries(formData));if(!parsed.success)return {error:parsed.error.issues[0]?.message};const supabase=await createClient();const {data:{user}}=await supabase.auth.getUser();if(!user)return {error:'O link expirou ou esta sessão não é válida. Solicite uma nova recuperação.'};const {error}=await supabase.auth.updateUser({password:parsed.data.password});if(error)return {error:'Não foi possível atualizar a senha. Solicite um novo link.'};return {success:'Senha atualizada. Entre novamente para continuar.'};}
 
 export async function completeFirstAccessPassword(_: PasswordState, formData: FormData): Promise<PasswordState> {
+  if (!(await assertPanelHost())) {
+    return { error: "Operação indisponível neste domínio." };
+  }
   const parsed = firstAccessPasswordSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };

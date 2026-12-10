@@ -5870,6 +5870,14 @@ export type Database = {
         Args: { p_business_unit_id: string }
         Returns: boolean
       }
+      verify_public_store_binding: {
+        Args: {
+          p_business_unit_id?: string | null
+          p_organization_id?: string | null
+          p_slug: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
       backup_status: "STARTED" | "SUCCESS" | "FAILED"

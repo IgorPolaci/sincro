@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import {
   CalendarClock,
   CheckCircle2,
   Clock,
   MessageCircle,
+  Search,
   Smartphone,
   XCircle,
 } from "lucide-react";
 import { MhLogo } from "@/components/brand/mh-logo";
 import { MH_BRAND } from "@/lib/brand";
+import { classifyHost, getDomainConfig, resolveRequestHost } from "@/lib/domains";
 import { rateLimit } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { extractTrackingToken, stepFromStatus } from "@/lib/tracking";
@@ -58,8 +62,17 @@ export default async function PublicTrackingPage({
 }: {
   params: Promise<{ token: string }>;
 }) {
+  const requestHeaders = await headers();
+  const config = getDomainConfig();
+  const host = resolveRequestHost(requestHeaders, undefined, config);
+  const classification = classifyHost(host, config);
+  if (classification.kind === "STORE" || classification.kind === "UNKNOWN") {
+    notFound();
+  }
+
   const { token } = await params;
   const cleanToken = extractTrackingToken(token);
+  const lookupHref = classification.kind === "MH_PUBLIC" ? "/" : "/acompanhar";
 
   if (!cleanToken) {
     notFound();
@@ -268,8 +281,8 @@ export default async function PublicTrackingPage({
           </section>
         )}
 
-        {storeWhatsappUrl && (
-          <div className="flex justify-center">
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {storeWhatsappUrl && (
             <a
               href={storeWhatsappUrl}
               target="_blank"
@@ -279,8 +292,15 @@ export default async function PublicTrackingPage({
               <MessageCircle className="h-4 w-4" />
               Falar com a {MH_BRAND.name}
             </a>
-          </div>
-        )}
+          )}
+          <Link
+            href={lookupHref}
+            className="border-border bg-card text-foreground hover:bg-surface-elevated inline-flex h-11 items-center gap-2 rounded-xl border px-5 text-sm font-semibold transition-colors"
+          >
+            <Search className="h-4 w-4" />
+            Consultar outra O.S.
+          </Link>
+        </div>
       </div>
     </main>
   );

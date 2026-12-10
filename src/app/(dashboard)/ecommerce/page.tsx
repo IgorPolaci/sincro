@@ -7,6 +7,7 @@ import { AppearanceForm, CategoryForm, StoreAssetUpload } from "@/features/ecomm
 import { CategoryManager } from "@/features/ecommerce/category-manager";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { getPublicStoreUrl } from "@/lib/domains";
 import { hasAccess, requireAccess } from "@/lib/access";
 
 export default async function EcommercePage() {
@@ -74,14 +75,15 @@ export default async function EcommercePage() {
         title="Gerenciamento do e-commerce"
         description="Tudo que for publicado aqui alimenta o site de compras do cliente."
         action={
-          <Link
-            href={`/loja/${organization?.catalog_slug}`}
+          <a
+            href={getPublicStoreUrl(organization?.catalog_slug)}
             target="_blank"
+            rel="noopener noreferrer"
             className="bg-primary inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white"
           >
             <ExternalLink className="h-4 w-4" />
             Abrir site da loja
-          </Link>
+          </a>
         }
       />
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

@@ -10,6 +10,7 @@ import { OrderHistory, type OrderHistoryFilters, type OrderHistoryRow } from "@/
 import { NewOrderNotifier } from "@/features/delivery/new-order-notifier";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { getPublicStoreUrl } from "@/lib/domains";
 import { hasAccess, requireAccess } from "@/lib/access";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
@@ -113,14 +114,15 @@ export default async function OrdersPage({ searchParams }: PageProps) {
               </Link>
             )}
             {slug && (
-              <Link
-                href={`/loja/${slug}`}
+              <a
+                href={getPublicStoreUrl(slug)}
                 target="_blank"
+                rel="noopener noreferrer"
                 className="bg-primary inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white"
               >
                 <ExternalLink className="h-4 w-4" />
                 Abrir loja
-              </Link>
+              </a>
             )}
           </div>
         }

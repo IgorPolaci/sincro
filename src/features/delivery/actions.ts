@@ -1,11 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { can } from "@/lib/permissions";
 import { publicOrderSchema, quoteOrderSchema, transitionOrderSchema } from "@/lib/validations/delivery";
 import { rateLimit } from "@/lib/rate-limit";
+import { assertPanelActionAllowed, assertPublicStoreAccess } from "@/lib/public-store";
 
 export type QuoteIssue = {
   code: string;
@@ -61,13 +63,23 @@ export type PublicOrderResult = {
 
 export type OrderActionState = { error?: string; success?: string };
 
+const checkoutAttemptSchema = z.object({
+  slug: z.string().trim().min(1).max(120),
+  sessionToken: z.string().trim().min(1).max(120),
+  hadCouponAttempt: z.boolean(),
+  couponCode: z.string().trim().max(64).nullish(),
+});
+
 export async function quotePublicOrder(input: unknown): Promise<{ error?: string; quote?: PublicOrderQuote }> {
   const parsed = quoteOrderSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados da cotação inválidos." };
 
+  const storeAccess = await assertPublicStoreAccess(parsed.data.slug);
+  if (!storeAccess.ok) return { error: storeAccess.error };
+
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("quote_public_order", {
-    p_slug: parsed.data.slug,
+    p_slug: storeAccess.slug,
     p_fulfillment: parsed.data.fulfillment,
     p_delivery_zone_id: parsed.data.deliveryZoneId ?? undefined,
     p_coupon_code: parsed.data.couponCode ?? undefined,
@@ -87,13 +99,17 @@ export async function recordCheckoutAttemptAction(input: {
   hadCouponAttempt: boolean;
   couponCode?: string | null;
 }): Promise<{ success: boolean; error?: string }> {
-  if (!input.slug || !input.sessionToken) return { success: false, error: "Parâmetros inválidos." };
+  const parsed = checkoutAttemptSchema.safeParse(input);
+  if (!parsed.success) return { success: false, error: "Parâmetros inválidos." };
+  const storeAccess = await assertPublicStoreAccess(parsed.data.slug);
+  if (!storeAccess.ok) return { success: false, error: storeAccess.error };
+
   const supabase = await createClient();
   const { error } = await supabase.rpc("record_checkout_attempt", {
-    p_slug: input.slug,
-    p_session_token: input.sessionToken,
-    p_had_coupon_attempt: input.hadCouponAttempt,
-    p_coupon_code: input.couponCode ?? undefined,
+    p_slug: storeAccess.slug,
+    p_session_token: parsed.data.sessionToken,
+    p_had_coupon_attempt: parsed.data.hadCouponAttempt,
+    p_coupon_code: parsed.data.couponCode ?? undefined,
   });
   if (error) return { success: false, error: error.message };
   return { success: true };
@@ -102,12 +118,16 @@ export async function recordCheckoutAttemptAction(input: {
 export async function createPublicOrder(input: unknown): Promise<PublicOrderResult> {
   const parsed = publicOrderSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Revise o pedido." };
-  const limit = await rateLimit("public-checkout", `${parsed.data.slug}:${parsed.data.customerPhone}`, 8, 900);
+
+  const storeAccess = await assertPublicStoreAccess(parsed.data.slug);
+  if (!storeAccess.ok) return { error: storeAccess.error, code: "UNAVAILABLE" };
+
+  const limit = await rateLimit("public-checkout", `${storeAccess.slug}:${parsed.data.customerPhone}`, 8, 900);
   if (!limit.allowed) return { error: `Muitas tentativas. Aguarde ${limit.retryAfter} segundos.` };
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("create_public_order", {
-    p_slug: parsed.data.slug,
+    p_slug: storeAccess.slug,
     p_customer_name: parsed.data.customerName,
     p_customer_phone: parsed.data.customerPhone,
     p_fulfillment: parsed.data.fulfillment,
@@ -152,6 +172,8 @@ export async function createPublicOrder(input: unknown): Promise<PublicOrderResu
 }
 
 export async function transitionOrder(_: OrderActionState, formData: FormData): Promise<OrderActionState> {
+  const panelAccess = await assertPanelActionAllowed();
+  if (!panelAccess.ok) return { error: panelAccess.error };
   const parsed = transitionOrderSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const { current } = await getBusinessUnitContext();
@@ -189,6 +211,8 @@ export async function getCheckoutConversionMetricsAction(
   error?: string;
   metrics?: CheckoutConversionMetrics;
 }> {
+  const panelAccess = await assertPanelActionAllowed();
+  if (!panelAccess.ok) return { error: panelAccess.error };
   const { current } = await getBusinessUnitContext();
   if (!current) return { error: "Selecione uma unidade operacional." };
   const supabase = await createClient();

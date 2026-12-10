@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
@@ -14,6 +13,7 @@ import {
 } from "@/features/delivery/settings-forms";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
+import { getPublicStoreUrl } from "@/lib/domains";
 import { requireAccess } from "@/lib/access";
 
 export default async function DeliverySettingsPage() {
@@ -71,14 +71,15 @@ export default async function DeliverySettingsPage() {
         title="Configurações do delivery"
         description="Loja pública, horários, áreas, taxas e campanhas."
         action={
-          <Link
-            href={`/loja/${organization?.catalog_slug}`}
+          <a
+            href={getPublicStoreUrl(organization?.catalog_slug)}
             target="_blank"
+            rel="noopener noreferrer"
             className="bg-primary inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white"
           >
             <ExternalLink className="h-4 w-4" />
             Ver catálogo
-          </Link>
+          </a>
         }
       />
       <Card className="p-6">
