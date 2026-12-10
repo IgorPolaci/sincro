@@ -18,13 +18,16 @@ export default async function ProductsPage({
   searchParams: Promise<{ q?: string; page?: string }>;
 }) {
   await requireAccess("product.view");
-  const [{ q = "", page = "1" }, supabase, { current }, canCreateProduct, canManageDelivery] = await Promise.all([
-    searchParams,
-    createClient(),
-    getBusinessUnitContext(),
-    hasAccess("product.create"),
-    hasAccess("ecommerce.manage", { unitType: "STORE_DELIVERY" }),
-  ]);
+  const [{ q = "", page = "1" }, supabase, { current }, canCreateProduct, canUpdateProduct, canDeleteProduct, canManageDelivery] =
+    await Promise.all([
+      searchParams,
+      createClient(),
+      getBusinessUnitContext(),
+      hasAccess("product.create"),
+      hasAccess("product.update"),
+      hasAccess("product.delete"),
+      hasAccess("ecommerce.manage", { unitType: "STORE_DELIVERY" }),
+    ]);
 
   if (!current) {
     return (
@@ -40,7 +43,9 @@ export default async function ProductsPage({
   const currentPage = Math.max(1, Number(page) || 1);
   let query = supabase
     .from("products")
-    .select("id,sku,name,sale_price,unit,active,is_accessory,inventory(quantity)", { count: "exact" })
+    .select("id,sku,name,sale_price,unit,active,is_accessory,is_variation_parent,parent_product_id,inventory(quantity)", {
+      count: "exact",
+    })
     .eq("business_unit_id", current.id)
     .is("deleted_at", null)
     .order("name")
@@ -52,6 +57,54 @@ export default async function ProductsPage({
   }
 
   const { data, count } = await query;
+
+  const rawRows = (data ?? []) as unknown as ProductRow[];
+  const parentIds = rawRows.filter((r) => r.is_variation_parent).map((r) => r.id);
+  const allProductIds = rawRows.map((r) => r.id);
+
+  const [{ data: childRows }, { data: listingRows }] = await Promise.all([
+    parentIds.length > 0
+      ? supabase
+          .from("products")
+          .select("parent_product_id,active,inventory(quantity)")
+          .eq("business_unit_id", current.id)
+          .in("parent_product_id", parentIds)
+          .eq("active", true)
+          .is("deleted_at", null)
+      : Promise.resolve({ data: [] as Array<{ parent_product_id: string | null; inventory: { quantity: number }[] }> }),
+    current.type === "STORE_DELIVERY" && allProductIds.length > 0
+      ? supabase
+          .from("ecommerce_products")
+          .select("id,product_id")
+          .eq("business_unit_id", current.id)
+          .in("product_id", allProductIds)
+          .is("removed_at", null)
+      : Promise.resolve({ data: [] as Array<{ id: string; product_id: string }> }),
+  ]);
+
+  const derivedStockByParent = new Map<string, number>();
+  for (const child of childRows ?? []) {
+    if (!child.parent_product_id) continue;
+    const qty = Array.isArray(child.inventory) ? Number(child.inventory[0]?.quantity ?? 0) : 0;
+    derivedStockByParent.set(child.parent_product_id, (derivedStockByParent.get(child.parent_product_id) ?? 0) + qty);
+  }
+  const listingByProduct = new Map((listingRows ?? []).map((l) => [l.product_id, l.id]));
+
+  const rows: ProductRow[] = rawRows.map((row) => {
+    const parentTarget = row.parent_product_id ?? row.id;
+    const listingId = listingByProduct.get(parentTarget);
+    const editHref =
+      current.type === "STORE_DELIVERY" && canManageDelivery && listingId
+        ? `/ecommerce/produtos/${listingId}`
+        : `/produtos/${row.id}`;
+    return {
+      ...row,
+      derived_stock: derivedStockByParent.get(row.id) ?? 0,
+      edit_href: editHref,
+      can_edit: canUpdateProduct || (current.type === "STORE_DELIVERY" && canManageDelivery),
+      can_delete: canDeleteProduct,
+    };
+  });
 
   const newProductHref =
     current.type === "STORE_DELIVERY" && canManageDelivery
@@ -79,7 +132,7 @@ export default async function ProductsPage({
         <div className="p-4">
           <SearchBar placeholder="Nome, SKU ou código de barras" defaultValue={q} />
         </div>
-        <ProductTable data={(data ?? []) as ProductRow[]} />
+        <ProductTable data={rows} />
         <Pagination page={currentPage} total={count ?? 0} q={q} />
       </Card>
     </>

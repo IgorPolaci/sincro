@@ -10,6 +10,8 @@ import {
   deliveryZoneSchema,
   openingHoursSchema,
   storeClosureSchema,
+  updateCouponSchema,
+  updateDeliveryZoneSchema,
 } from "@/lib/validations/delivery";
 
 export type DeliverySettingsState = { error?: string; success?: string };
@@ -83,7 +85,45 @@ export async function createDeliveryZone(_: DeliverySettingsState, formData: For
   if (error)
     return { error: error.code === "23505" ? "Este bairro já foi cadastrado." : "Não foi possível criar a área." };
   revalidatePath("/delivery/configuracoes");
+  revalidatePath("/loja");
   return { success: "Área de entrega criada." };
+}
+
+export async function updateDeliveryZone(input: unknown): Promise<DeliverySettingsState> {
+  const parsed = updateDeliveryZoneSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados da área inválidos." };
+  const ctx = await context();
+  if ("error" in ctx) return { error: ctx.error };
+  const { error } = await ctx.supabase.rpc("update_delivery_zone", {
+    p_zone_id: parsed.data.zoneId,
+    p_name: parsed.data.name,
+    p_neighborhood: parsed.data.neighborhood,
+    p_fee: parsed.data.fee,
+    p_minimum_order: parsed.data.minimumOrder,
+    p_active: parsed.data.active,
+  });
+  if (error) {
+    return {
+      error:
+        error.code === "23505"
+          ? "Já existe outra área ativa para este bairro."
+          : (error.message || "Não foi possível atualizar a área de entrega."),
+    };
+  }
+  revalidatePath("/delivery/configuracoes");
+  revalidatePath("/loja");
+  return { success: "Área de entrega atualizada." };
+}
+
+export async function deleteDeliveryZone(zoneId: string): Promise<DeliverySettingsState> {
+  const ctx = await context();
+  if ("error" in ctx) return { error: ctx.error };
+  const { error } = await ctx.supabase.rpc("delete_delivery_zone", { p_zone_id: zoneId });
+  if (error) return { error: error.message || "Não foi possível excluir a área de entrega." };
+  revalidatePath("/delivery/configuracoes");
+  revalidatePath("/configuracoes/lixeira");
+  revalidatePath("/loja");
+  return { success: "Área de entrega excluída." };
 }
 
 export async function createCoupon(_: DeliverySettingsState, formData: FormData): Promise<DeliverySettingsState> {
@@ -104,7 +144,49 @@ export async function createCoupon(_: DeliverySettingsState, formData: FormData)
     });
   if (error) return { error: error.code === "23505" ? "Este cupom já existe." : "Não foi possível criar o cupom." };
   revalidatePath("/delivery/configuracoes");
+  revalidatePath("/loja");
   return { success: "Cupom criado." };
+}
+
+export async function updateCoupon(input: unknown): Promise<DeliverySettingsState> {
+  const parsed = updateCouponSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados do cupom inválidos." };
+  const ctx = await context();
+  if ("error" in ctx) return { error: ctx.error };
+  const { error } = await ctx.supabase.rpc("update_coupon", {
+    p_coupon_id: parsed.data.couponId,
+    p_code: parsed.data.code,
+    p_discount_type: parsed.data.discountType,
+    p_discount_value: parsed.data.discountValue,
+    p_minimum_order: parsed.data.minimumOrder,
+    p_maximum_discount: parsed.data.maximumDiscount,
+    p_usage_limit: parsed.data.usageLimit,
+    p_starts_at: parsed.data.startsAt ? new Date(parsed.data.startsAt).toISOString() : null,
+    p_ends_at: parsed.data.endsAt ? new Date(parsed.data.endsAt).toISOString() : null,
+    p_active: parsed.data.active,
+  });
+  if (error) {
+    return {
+      error:
+        error.code === "23505"
+          ? "Já existe outro cupom ativo com este código."
+          : (error.message || "Não foi possível atualizar o cupom."),
+    };
+  }
+  revalidatePath("/delivery/configuracoes");
+  revalidatePath("/loja");
+  return { success: "Cupom atualizado." };
+}
+
+export async function deleteCoupon(couponId: string): Promise<DeliverySettingsState> {
+  const ctx = await context();
+  if ("error" in ctx) return { error: ctx.error };
+  const { error } = await ctx.supabase.rpc("delete_coupon", { p_coupon_id: couponId });
+  if (error) return { error: error.message || "Não foi possível excluir o cupom." };
+  revalidatePath("/delivery/configuracoes");
+  revalidatePath("/configuracoes/lixeira");
+  revalidatePath("/loja");
+  return { success: "Cupom excluído." };
 }
 
 export async function updateOpeningHours(_: DeliverySettingsState, formData: FormData): Promise<DeliverySettingsState> {

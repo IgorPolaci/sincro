@@ -7,7 +7,19 @@ import { can } from "@/lib/permissions";
 import { publicOrderSchema, quoteOrderSchema, transitionOrderSchema } from "@/lib/validations/delivery";
 import { rateLimit } from "@/lib/rate-limit";
 
+export type QuoteIssue = {
+  code: string;
+  message: string;
+  product_id?: string;
+  variation_id?: string;
+  zone_id?: string;
+  coupon_code?: string;
+  available?: number;
+};
+
 export type PublicOrderQuote = {
+  valid?: boolean;
+  issues?: QuoteIssue[];
   subtotal: number;
   delivery_fee: number;
   discount: number;
@@ -20,10 +32,15 @@ export type PublicOrderQuote = {
   };
   items: Array<{
     product_id: string;
+    variation_id?: string | null;
+    variation_attribute?: string | null;
+    variation_value?: string | null;
+    sku?: string;
     name: string;
     quantity: number;
     unit_price: number;
     total: number;
+    available?: number;
   }>;
 };
 
@@ -103,6 +120,10 @@ export async function createPublicOrder(input: unknown): Promise<PublicOrderResu
     p_notes: parsed.data.notes || null,
     p_checkout_token: parsed.data.checkoutToken ?? undefined,
     p_expected_total: parsed.data.expectedTotal ?? undefined,
+    p_expected_subtotal: parsed.data.expectedSubtotal ?? undefined,
+    p_expected_delivery_fee: parsed.data.expectedDeliveryFee ?? undefined,
+    p_expected_discount: parsed.data.expectedDiscount ?? undefined,
+    p_client_request_id: parsed.data.clientRequestId ?? undefined,
   });
 
   if (error) {
@@ -198,7 +219,17 @@ function mapOrderError(message: string) {
 function mapPublicOrderError(message: string): Pick<PublicOrderResult, "error" | "code"> {
   if (message.includes("Loja fechada"))
     return { error: "Loja fechada. Tente novamente no próximo horário de funcionamento.", code: "STORE_CLOSED" };
-  if (message.includes("Modalidade indisponível")) return { error: message, code: "UNAVAILABLE" };
+  if (
+    message.includes("Modalidade indisponível") ||
+    message.includes("Produto indisponível") ||
+    message.includes("Produto não publicado") ||
+    message.includes("Variação selecionada") ||
+    message.includes("Selecione uma variação") ||
+    message.includes("Opção de produto inválida") ||
+    message.includes("Área ou endereço de entrega inválido")
+  ) {
+    return { error: message, code: "UNAVAILABLE" };
+  }
   if (message.includes("Estoque insuficiente")) return { error: message, code: "OUT_OF_STOCK" };
   if (message.includes("Pedido abaixo")) return { error: message, code: "MINIMUM_ORDER" };
   if (message.includes("Cupom inválido")) return { error: message, code: "INVALID_COUPON" };

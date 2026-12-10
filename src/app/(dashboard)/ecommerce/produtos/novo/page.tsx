@@ -39,12 +39,47 @@ export default async function NewEcommerceProductPage({
       </>
     );
 
-  const [{ data: categories }, { data: organizationId }, canAddInitialStock] = await Promise.all([
-    supabase.from("product_categories").select("id,name").eq("active", true).is("deleted_at", null).order("name"),
-    supabase.rpc("current_organization_id"),
-    hasAccess("inventory.entry", { businessUnitId: current.id }),
-  ]);
+  const [{ data: categories }, { data: organizationId }, canAddInitialStock, { data: candidates }, { data: activeLinks }, { data: publishedListings }] =
+    await Promise.all([
+      supabase.from("product_categories").select("id,name").eq("active", true).is("deleted_at", null).order("name"),
+      supabase.rpc("current_organization_id"),
+      hasAccess("inventory.entry", { businessUnitId: current.id }),
+      supabase
+        .from("products")
+        .select("id,name,sku,sale_price,inventory(quantity)")
+        .eq("business_unit_id", current.id)
+        .eq("active", true)
+        .eq("is_variation_parent", false)
+        .is("parent_product_id", null)
+        .is("deleted_at", null)
+        .order("name"),
+      supabase
+        .from("ecommerce_product_variations")
+        .select("product_id")
+        .eq("business_unit_id", current.id)
+        .is("removed_at", null),
+      supabase
+        .from("ecommerce_products")
+        .select("product_id")
+        .eq("business_unit_id", current.id)
+        .eq("is_published", true)
+        .is("removed_at", null),
+    ]);
   if (!organizationId) return null;
+
+  const excludedIds = new Set<string>([
+    ...(activeLinks ?? []).map((x) => x.product_id),
+    ...(publishedListings ?? []).map((x) => x.product_id),
+  ]);
+  const linkableProducts = (candidates ?? [])
+    .filter((p) => !excludedIds.has(p.id))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      sku: p.sku,
+      sale_price: p.sale_price,
+      stock: Array.isArray(p.inventory) ? (p.inventory[0]?.quantity ?? 0) : 0,
+    }));
 
   return (
     <>
@@ -57,6 +92,7 @@ export default async function NewEcommerceProductPage({
       <Card className="p-6">
         <NewEcommerceProductForm
           categories={categories ?? []}
+          linkableProducts={linkableProducts}
           organizationId={organizationId}
           businessUnitId={current.id}
           canManageStorefront

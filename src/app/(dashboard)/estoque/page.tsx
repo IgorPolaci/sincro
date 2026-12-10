@@ -7,11 +7,17 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { getMyPermissionSet, requireAccess } from "@/lib/access";
+import { SearchBar } from "@/components/shared/search-bar";
 import { hasPermissionRequirement } from "@/lib/route-access";
 
-export default async function InventoryPage() {
+export default async function InventoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
   await requireAccess("inventory.view");
-  const [{ current }, supabase, permSet] = await Promise.all([
+  const [{ q = "" }, { current }, supabase, permSet] = await Promise.all([
+    searchParams,
     getBusinessUnitContext(),
     createClient(),
     getMyPermissionSet(),
@@ -20,10 +26,17 @@ export default async function InventoryPage() {
   const canMove = hasPermissionRequirement(permSet, ["inventory.entry", "inventory.adjust"]);
   const query = supabase
     .from("inventory")
-    .select("id,quantity,updated_at,products!inner(id,name,sku,minimum_stock,unit,location)")
+    .select("id,quantity,updated_at,products!inner(id,name,sku,minimum_stock,unit,location,is_variation_parent,deleted_at)")
+    .eq("products.is_variation_parent", false)
+    .is("products.deleted_at", null)
     .order("updated_at", { ascending: false })
     .limit(100);
-  const { data } = current ? await query.eq("business_unit_id", current.id) : { data: [] };
+  let scopedQuery = current ? query.eq("business_unit_id", current.id) : null;
+  if (scopedQuery && q) {
+    const term = q.replace(/[,%()]/g, "");
+    scopedQuery = scopedQuery.or(`name.ilike.%${term}%,sku.ilike.%${term}%`, { referencedTable: "products" });
+  }
+  const { data } = scopedQuery ? await scopedQuery : { data: [] };
   const action =
     canTransfer || canMove ? (
       <div className="flex gap-2">
@@ -55,6 +68,9 @@ export default async function InventoryPage() {
         action={action}
       />
       <Card>
+        <div className="p-4">
+          <SearchBar placeholder="Buscar variação, nome ou SKU no estoque" defaultValue={q} />
+        </div>
         {data?.length ? (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

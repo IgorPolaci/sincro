@@ -16,6 +16,9 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 type OrderItem = {
   id: string;
   product_name: string;
+  sku?: string;
+  variation_attribute?: string | null;
+  variation_value?: string | null;
   quantity: number | string;
   online_order_item_options: { id: string; group_name: string; option_name: string; price_delta: number | string }[];
 };
@@ -156,7 +159,7 @@ async function KanbanView({ unitId, canManageOrders }: { unitId: string; canMana
   const { data: orders } = await supabase
     .from("online_orders")
     .select(
-      "id,number,public_code,customer_name,customer_phone,fulfillment,status,total,payment_method,notes,created_at,online_order_items(id,product_name,quantity,online_order_item_options(id,group_name,option_name,price_delta))",
+      "id,number,public_code,customer_name,customer_phone,fulfillment,status,total,payment_method,notes,created_at,online_order_items(id,product_name,sku,variation_attribute,variation_value,quantity,online_order_item_options(id,group_name,option_name,price_delta))",
     )
     .eq("business_unit_id", unitId)
     .neq("status", "CANCELLED")
@@ -197,8 +200,16 @@ async function KanbanView({ unitId, canManageOrders }: { unitId: string; canMana
                         <span>
                           {Number(item.quantity)}× {item.product_name}
                         </span>
+                        {item.variation_value && (
+                          <span className="block pl-3 font-medium text-slate-700">
+                            {item.variation_attribute ? `${item.variation_attribute}: ` : ""}
+                            {item.variation_value}
+                            {item.sku ? ` · SKU ${item.sku}` : ""}
+                          </span>
+                        )}
                         {item.online_order_item_options.length > 0 && (
                           <span className="text-muted block pl-3">
+                            Complementos:{" "}
                             {item.online_order_item_options
                               .map((option) => `${option.group_name}: ${option.option_name}`)
                               .join(" · ")}
@@ -221,7 +232,7 @@ async function KanbanView({ unitId, canManageOrders }: { unitId: string; canMana
 async function HistoryView({ unitId, filters }: { unitId: string; filters: OrderHistoryFilters }) {
   const supabase = await createClient();
   const select =
-    "id,number,public_code,customer_id,customer_name,customer_phone,fulfillment,status,total,payment_method,created_at,delivered_at,cancelled_at,cancellation_reason,online_order_items(id,product_name,quantity)";
+    "id,number,public_code,customer_id,customer_name,customer_phone,fulfillment,status,total,payment_method,created_at,delivered_at,cancelled_at,cancellation_reason,online_order_items(id,product_name,sku,variation_attribute,variation_value,quantity)";
   let rowsQuery = supabase
     .from("online_orders")
     .select(select, { count: "exact" })

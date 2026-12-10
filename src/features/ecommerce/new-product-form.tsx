@@ -7,6 +7,12 @@ import { createClient } from "@/lib/supabase/client";
 import { normalizeProductSlug, suggestProductSlug } from "@/lib/slug";
 import { createEcommerceProductSchema, extractZodFieldErrors } from "@/lib/validations/ecommerce";
 import {
+  createEmptyVariationRow,
+  VariationsEditor,
+  type LinkableProductOption,
+  type VariationDraftRow,
+} from "./variations-editor";
+import {
   createEcommerceProduct,
   registerEcommerceImage,
   type EcommerceFieldErrors,
@@ -49,6 +55,7 @@ const FIELD_FOCUS_ORDER = [
 
 export function NewEcommerceProductForm({
   categories,
+  linkableProducts = [],
   organizationId,
   businessUnitId,
   canManageStorefront = true,
@@ -57,6 +64,7 @@ export function NewEcommerceProductForm({
   origin = "ecommerce",
 }: {
   categories: Category[];
+  linkableProducts?: LinkableProductOption[];
   organizationId: string;
   businessUnitId: string;
   canManageStorefront?: boolean;
@@ -76,6 +84,9 @@ export function NewEcommerceProductForm({
   const [slug, setSlug] = useState("");
   const [isSlugManual, setIsSlugManual] = useState(false);
   const [isPublished, setIsPublished] = useState(false);
+  const [hasVariations, setHasVariations] = useState(false);
+  const [variationAttributeName, setVariationAttributeName] = useState("Sabor");
+  const [variationRows, setVariationRows] = useState<VariationDraftRow[]>([createEmptyVariationRow()]);
 
   const [fieldErrors, setFieldErrors] = useState<EcommerceFieldErrors>({});
   const [error, setError] = useState<string>();
@@ -190,9 +201,24 @@ export function NewEcommerceProductForm({
       costPrice: values.get("costPrice"),
       salePrice: values.get("salePrice"),
       minimumStock: values.get("minimumStock"),
-      initialStock: canAddInitialStock ? values.get("initialStock") : 0,
+      initialStock: canAddInitialStock && !hasVariations ? values.get("initialStock") : 0,
       unit: values.get("unit"),
       clientRequestId: clientRequestIdRef.current,
+      hasVariations: canManageStorefront && hasVariations,
+      variationAttributeName: canManageStorefront && hasVariations ? variationAttributeName : "",
+      variations:
+        canManageStorefront && hasVariations
+          ? variationRows.map((row) => ({
+              existingProductId: row.existingProductId || undefined,
+              attributeValue: row.attributeValue,
+              sku: row.sku,
+              barcode: row.barcode || undefined,
+              priceOverride: row.priceOverride === "" ? null : row.priceOverride,
+              minimumStock: row.minimumStock || "0",
+              initialStock: canAddInitialStock ? row.initialStock || "0" : "0",
+              active: row.active,
+            }))
+          : [],
       displayName: canManageStorefront ? values.get("displayName") : "",
       slug: canManageStorefront ? values.get("slug") : "",
       categoryId: canManageStorefront ? values.get("categoryId") : "",
@@ -353,7 +379,7 @@ export function NewEcommerceProductForm({
             onChange={() => clearFieldError("costPrice")}
             error={fieldErrors.costPrice}
           />
-          {canAddInitialStock && (
+          {canAddInitialStock && !hasVariations && (
             <Field
               name="initialStock"
               label="Estoque inicial"
@@ -601,6 +627,49 @@ export function NewEcommerceProductForm({
             <p className="text-muted mt-3 text-xs">
               Complementos e produtos relacionados podem ser configurados após salvar.
             </p>
+          </Section>
+
+          <Section title="4. Variações (opcional)">
+            <label className="flex items-center gap-3 rounded-lg border bg-slate-50 px-4 py-3 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={hasVariations}
+                onChange={(event) => {
+                  setHasVariations(event.target.checked);
+                  clearFieldError("variationAttributeName");
+                  clearFieldError("variations");
+                }}
+                className="h-4 w-4 rounded border-slate-300"
+              />
+              <span>Este produto possui variações?</span>
+            </label>
+            {hasVariations ? (
+              <div className="mt-4">
+                <p className="text-muted mb-4 text-xs">
+                  O anúncio fica unificado neste cadastro e cada variação possui SKU e estoque próprios na loja.
+                </p>
+                <VariationsEditor
+                  mode="create"
+                  attributeName={variationAttributeName}
+                  onAttributeNameChange={(val) => {
+                    setVariationAttributeName(val);
+                    clearFieldError("variationAttributeName");
+                  }}
+                  rows={variationRows}
+                  onRowsChange={(nextRows) => {
+                    setVariationRows(nextRows);
+                    clearFieldError("variations");
+                  }}
+                  linkableProducts={linkableProducts}
+                  canAddInitialStock={canAddInitialStock}
+                  error={fieldErrors.variationAttributeName || fieldErrors.variations}
+                />
+              </div>
+            ) : (
+              <p className="text-muted mt-3 text-xs">
+                Desligado para produto simples com SKU e estoque únicos. Ative para gerenciar sabores, cores ou tamanhos.
+              </p>
+            )}
           </Section>
         </>
       ) : (

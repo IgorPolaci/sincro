@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { AppearanceForm, CategoryForm, StoreAssetUpload } from "@/features/ecommerce/management-forms";
+import { CategoryManager } from "@/features/ecommerce/category-manager";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { hasAccess, requireAccess } from "@/lib/access";
@@ -31,7 +32,7 @@ export default async function EcommercePage() {
   ] = await Promise.all([
     supabase
       .from("ecommerce_products")
-      .select("id,is_published,products!inner(business_unit_id)")
+      .select("id,is_published,category_id,products!inner(business_unit_id)")
       .eq("business_unit_id", current.id)
       .eq("products.business_unit_id", current.id)
       .is("removed_at", null),
@@ -59,6 +60,14 @@ export default async function EcommercePage() {
   ]);
   const published = listings?.filter((item) => item.is_published).length ?? 0;
   const unpublished = (listings?.length ?? 0) - published;
+  const usageByCategory = new Map<string, number>();
+  for (const l of listings ?? []) {
+    if (l.category_id) usageByCategory.set(l.category_id, (usageByCategory.get(l.category_id) ?? 0) + 1);
+  }
+  const categoryItems = (categories ?? []).map((c) => ({
+    ...c,
+    productCount: usageByCategory.get(c.id) ?? 0,
+  }));
   return (
     <>
       <PageHeader
@@ -102,13 +111,12 @@ export default async function EcommercePage() {
               </Link>
             </div>
           </div>
-          <div className="mt-6 grid gap-3 sm:grid-cols-3">
-            {categories?.map((category) => (
-              <div key={category.id} className="rounded-lg bg-slate-50 p-4">
-                <p className="font-medium">{category.name}</p>
-                <p className="text-muted mt-1 line-clamp-2 text-xs">{category.description || "Sem descrição"}</p>
-              </div>
-            ))}
+          <div className="mt-6">
+            {categoryItems.length ? (
+              <CategoryManager categories={categoryItems} />
+            ) : (
+              <p className="text-muted text-sm">Nenhuma categoria cadastrada.</p>
+            )}
           </div>
         </Card>
         <Card className="p-6">

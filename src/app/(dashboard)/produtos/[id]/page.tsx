@@ -7,15 +7,19 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { ProductAccessoryToggle } from "@/features/products/product-accessory-toggle";
+import { ProductDeleteButton } from "@/features/products/product-delete-dialog";
+import { ProductForm } from "@/features/products/product-form";
 import { formatCurrency } from "@/lib/utils";
 
 export default async function ProductDetail({ params }: { params: Promise<{ id: string }> }) {
   await requireAccess("product.view");
-  const [{ id }, { current }, supabase, canManageDelivery] = await Promise.all([
+  const [{ id }, { current }, supabase, canManageDelivery, canUpdateProduct, canDeleteProduct] = await Promise.all([
     params,
     getBusinessUnitContext(),
     createClient(),
     hasAccess("ecommerce.manage", { unitType: "STORE_DELIVERY" }),
+    hasAccess("product.update"),
+    hasAccess("product.delete"),
   ]);
 
   if (!current) notFound();
@@ -25,26 +29,43 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
     .select("*,inventory(quantity,business_unit_id),product_images(*)")
     .eq("id", id)
     .eq("business_unit_id", current.id)
+    .is("deleted_at", null)
     .maybeSingle();
 
   if (!data) notFound();
 
-  const listing =
+  const [{ data: childVariations }, listing] = await Promise.all([
+    data.is_variation_parent
+      ? supabase
+          .from("products")
+          .select("id,name,sku,sale_price,active,inventory(quantity)")
+          .eq("business_unit_id", current.id)
+          .eq("parent_product_id", data.id)
+          .is("deleted_at", null)
+          .order("name")
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string; sku: string; sale_price: number; active: boolean; inventory: { quantity: number }[] }> }),
     current.type === "STORE_DELIVERY" && canManageDelivery
       ? (
           await supabase
             .from("ecommerce_products")
             .select("id,display_name,slug,online_price,is_published")
-            .eq("product_id", data.id)
+            .eq("product_id", data.parent_product_id ?? data.id)
             .eq("business_unit_id", current.id)
             .is("removed_at", null)
             .maybeSingle()
         ).data
-      : null;
+      : null,
+  ]);
 
   const unitInventory = Array.isArray(data.inventory)
     ? data.inventory.find((inv: { business_unit_id?: string }) => inv.business_unit_id === current.id)
     : data.inventory;
+
+  const displayedStock = data.is_variation_parent
+    ? (childVariations ?? [])
+        .filter((v) => v.active)
+        .reduce((sum, v) => sum + Number(Array.isArray(v.inventory) ? (v.inventory[0]?.quantity ?? 0) : 0), 0)
+    : Number(unitInventory?.quantity ?? 0);
 
   return (
     <>
@@ -53,7 +74,19 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
         description={`SKU ${data.sku}`}
         backHref="/produtos"
         preferBackHref
-        action={<ProductAccessoryToggle productId={data.id} initialIsAccessory={Boolean(data.is_accessory)} />}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <ProductAccessoryToggle productId={data.id} initialIsAccessory={Boolean(data.is_accessory)} />
+            {canDeleteProduct && !data.parent_product_id && (
+              <ProductDeleteButton
+                productId={data.id}
+                variant="secondary"
+                sizeClassName="h-9 px-3 text-xs text-red-600 border-red-200 hover:bg-red-50"
+                redirectToOnSuccess="/produtos"
+              />
+            )}
+          </div>
+        }
       />
       <div className="grid gap-4 md:grid-cols-3">
         <Card className="p-5">
@@ -65,9 +98,9 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
           <p className="mt-2 text-2xl font-bold">{formatCurrency(data.cost_price)}</p>
         </Card>
         <Card className="p-5">
-          <p className="text-muted text-sm">Estoque atual</p>
+          <p className="text-muted text-sm">{data.is_variation_parent ? "Estoque derivado (variações)" : "Estoque atual"}</p>
           <p className="mt-2 text-2xl font-bold">
-            {unitInventory?.quantity ?? 0} {data.unit}
+            {displayedStock} {data.unit}
           </p>
         </Card>
       </div>
@@ -94,6 +127,53 @@ export default async function ProductDetail({ params }: { params: Promise<{ id: 
           <p className="text-muted mt-2 text-sm whitespace-pre-line">{data.description || "Sem descrição interna."}</p>
         </div>
       </Card>
+      {data.is_variation_parent && (childVariations ?? []).length > 0 && (
+        <Card className="p-6">
+          <h2 className="mb-3 font-semibold">Variações vinculadas</h2>
+          <div className="divide-y text-sm">
+            {(childVariations ?? []).map((v) => {
+              const qty = Array.isArray(v.inventory) ? Number(v.inventory[0]?.quantity ?? 0) : 0;
+              return (
+                <div key={v.id} className="flex items-center justify-between py-2.5">
+                  <div>
+                    <p className="font-medium">{v.name}</p>
+                    <p className="text-muted text-xs">
+                      SKU {v.sku} {!v.active && "· Inativa"}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-semibold">{formatCurrency(v.sale_price)}</p>
+                    <p className="text-muted text-xs">
+                      {qty} {data.unit}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+      {current.type === "TECHNICAL_ASSISTANCE" && canUpdateProduct && (
+        <Card className="p-6">
+          <h2 className="mb-4 font-semibold">Editar cadastro do produto</h2>
+          <ProductForm
+            initialProduct={{
+              id: data.id,
+              sku: data.sku,
+              name: data.name,
+              barcode: data.barcode ?? "",
+              description: data.description ?? "",
+              cost_price: Number(data.cost_price),
+              sale_price: Number(data.sale_price),
+              minimum_stock: Number(data.minimum_stock),
+              unit: data.unit,
+              location: data.location ?? "",
+              notes: data.notes ?? "",
+              is_accessory: Boolean(data.is_accessory),
+            }}
+          />
+        </Card>
+      )}
       {listing && (
         <Card className="flex flex-wrap items-center justify-between gap-4 p-6">
           <div>

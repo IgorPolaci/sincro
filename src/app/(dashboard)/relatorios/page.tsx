@@ -160,12 +160,14 @@ export default async function ReportsPage({
 
       supabase
         .from("inventory")
-        .select("product_id,quantity,products!inner(id,minimum_stock)")
-        .eq("business_unit_id", unitId),
+        .select("product_id,quantity,products!inner(id,minimum_stock,is_variation_parent,deleted_at)")
+        .eq("business_unit_id", unitId)
+        .eq("products.is_variation_parent", false)
+        .is("products.deleted_at", null),
 
       supabase
         .from("products")
-        .select("id,name,sku,is_accessory,minimum_stock")
+        .select("id,name,sku,is_accessory,is_variation_parent,minimum_stock")
         .eq("business_unit_id", unitId)
         .is("deleted_at", null),
 
@@ -291,8 +293,11 @@ export default async function ReportsPage({
         name: string;
         sku: string | null;
         is_accessory?: boolean | null;
+        is_variation_parent?: boolean | null;
         minimum_stock?: number | null;
-      }>).map((product) => ({
+      }>)
+        .filter((product) => !product.is_variation_parent)
+        .map((product) => ({
         id: product.id,
         business_unit_id: unitId,
         name: product.name,

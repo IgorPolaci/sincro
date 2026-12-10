@@ -27,6 +27,7 @@ export default async function MovementPage() {
     .eq("business_unit_id", current.id)
     .is("deleted_at", null)
     .eq("active", true)
+    .eq("is_variation_parent", false)
     .order("name");
 
   return (

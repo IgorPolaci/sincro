@@ -44,6 +44,17 @@ export function SaleForm({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [cart, setCart] = useState<CartLine[]>([]);
+  const [productSearch, setProductSearch] = useState("");
+  const filteredProducts = useMemo(() => {
+    const term = productSearch.trim().toLowerCase();
+    if (!term) return products;
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(term) ||
+        (p.sku ?? "").toLowerCase().includes(term) ||
+        (p.barcode ?? "").toLowerCase().includes(term),
+    );
+  }, [products, productSearch]);
   const [selectedProduct, setSelectedProduct] = useState(products[0]?.id ?? "");
   const [customerId, setCustomerId] = useState("");
   const [discount, setDiscount] = useState("0");
@@ -113,15 +124,33 @@ export function SaleForm({
       <div className="space-y-6">
         <section className="rounded-xl border bg-white p-5">
           <h2 className="font-semibold">Produtos</h2>
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+          <Input
+            type="search"
+            value={productSearch}
+            onChange={(event) => {
+              const nextTerm = event.target.value;
+              setProductSearch(nextTerm);
+              const lower = nextTerm.trim().toLowerCase();
+              const match = products.find(
+                (p) =>
+                  p.name.toLowerCase().includes(lower) ||
+                  (p.sku ?? "").toLowerCase().includes(lower) ||
+                  (p.barcode ?? "").toLowerCase().includes(lower),
+              );
+              if (match) setSelectedProduct(match.id);
+            }}
+            placeholder="Buscar por nome, variação, SKU ou código de barras"
+            className="mt-3"
+          />
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row">
             <select
               value={selectedProduct}
               onChange={(event) => setSelectedProduct(event.target.value)}
               className="h-10 min-w-0 flex-1 rounded-lg border bg-white px-3 text-sm"
             >
-              {products.map((product) => (
+              {filteredProducts.map((product) => (
                 <option key={product.id} value={product.id}>
-                  {product.name} · {formatCurrency(product.sale_price)} · estoque {Number(product.stock)}
+                  {product.name} {product.sku ? `(${product.sku}) ` : ""}· {formatCurrency(product.sale_price)} · disponível {Number(product.stock)}
                 </option>
               ))}
             </select>

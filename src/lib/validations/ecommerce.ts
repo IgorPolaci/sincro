@@ -184,6 +184,104 @@ export const ecommerceProductSchema = z
     };
   });
 
+export const productVariationInputSchema = z.object({
+  id: optionalUuid.optional(),
+  existingProductId: optionalUuid.optional(),
+  attributeValue: z
+    .string({ error: "Informe o valor da variação." })
+    .trim()
+    .min(1, "Informe o valor da variação.")
+    .max(80, "O valor da variação deve ter no máximo 80 caracteres."),
+  sku: z.preprocess(
+    (value) => (value === null || value === undefined ? "" : String(value)),
+    z.string().trim().max(60, "O SKU da variação deve ter no máximo 60 caracteres."),
+  ),
+  barcode: optionalTrimmedText(80, "código de barras da variação"),
+  priceOverride: optionalMoney,
+  minimumStock: z.preprocess(
+    (value) => (value === null || value === undefined || value === "" ? 0 : value),
+    z.coerce
+      .number({ error: "Informe um estoque mínimo válido." })
+      .min(0, "O estoque mínimo não pode ser negativo.")
+      .max(999999999, "Estoque mínimo acima do limite permitido."),
+  ),
+  initialStock: z.preprocess(
+    (value) => (value === null || value === undefined || value === "" ? 0 : value),
+    z.coerce
+      .number({ error: "Informe um estoque inicial válido." })
+      .min(0, "O estoque inicial não pode ser negativo.")
+      .max(999999999, "Estoque inicial acima do limite permitido."),
+  ),
+  allocatedStock: z.preprocess(
+    (value) => (value === null || value === undefined || value === "" ? 0 : value),
+    z.coerce
+      .number({ error: "Informe uma quantidade válida para distribuir." })
+      .min(0, "A quantidade distribuída não pode ser negativa.")
+      .max(999999999, "Quantidade acima do limite permitido."),
+  ).optional().default(0),
+  active: z.boolean().optional().default(true),
+});
+
+export type ProductVariationInput = z.output<typeof productVariationInputSchema>;
+
+function validateVariationsCollection(
+  variations: ProductVariationInput[],
+  context: z.RefinementCtx,
+  requireSkuWhenNew: boolean,
+) {
+  if (variations.length === 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["variations"],
+      message: "Cadastre pelo menos uma variação.",
+    });
+    return;
+  }
+
+  const seenValues = new Set<string>();
+  const seenSkus = new Set<string>();
+  const seenLinked = new Set<string>();
+
+  variations.forEach((row, index) => {
+    const valKey = row.attributeValue.trim().toLowerCase();
+    if (seenValues.has(valKey)) {
+      context.addIssue({
+        code: "custom",
+        path: ["variations", index, "attributeValue"],
+        message: "Os valores das variações não podem repetir.",
+      });
+    }
+    seenValues.add(valKey);
+
+    if (row.existingProductId) {
+      if (seenLinked.has(row.existingProductId)) {
+        context.addIssue({
+          code: "custom",
+          path: ["variations", index, "existingProductId"],
+          message: "Este SKU já foi selecionado em outra linha.",
+        });
+      }
+      seenLinked.add(row.existingProductId);
+    } else if (requireSkuWhenNew && !row.id && row.sku.trim().length < 1) {
+      context.addIssue({
+        code: "custom",
+        path: ["variations", index, "sku"],
+        message: "Informe o SKU da variação.",
+      });
+    } else if (row.sku.trim()) {
+      const skuKey = row.sku.trim().toLowerCase();
+      if (seenSkus.has(skuKey)) {
+        context.addIssue({
+          code: "custom",
+          path: ["variations", index, "sku"],
+          message: "Os SKUs das variações devem ser únicos.",
+        });
+      }
+      seenSkus.add(skuKey);
+    }
+  });
+}
+
 export const createEcommerceProductSchema = z
   .object({
     name: z
@@ -216,6 +314,9 @@ export const createEcommerceProductSchema = z
       .min(1, "Informe a unidade de medida (ex.: UN, CX, KG).")
       .max(10, "A unidade de medida deve ter no máximo 10 caracteres."),
     clientRequestId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+    hasVariations: z.boolean().optional().default(false),
+    variationAttributeName: optionalTrimmedText(60, "atributo da variação"),
+    variations: z.array(productVariationInputSchema).optional().default([]),
     isPublished: z.boolean().optional().default(false),
     isFeatured: z.boolean().optional().default(false),
     displayName: optionalTrimmedText(180, "nome comercial"),
@@ -230,6 +331,33 @@ export const createEcommerceProductSchema = z
     seoDescription: optionalTrimmedText(170, "descrição SEO"),
   })
   .superRefine((value, context) => {
+    if (value.hasVariations) {
+      if (!value.variationAttributeName || value.variationAttributeName.length < 2) {
+        context.addIssue({
+          code: "custom",
+          path: ["variationAttributeName"],
+          message: "Informe o atributo das variações (ex.: Sabor, Cor ou Tamanho).",
+        });
+      }
+      validateVariationsCollection(value.variations, context, true);
+      if (value.isPublished && !value.variations.some((item) => item.active)) {
+        context.addIssue({
+          code: "custom",
+          path: ["variations"],
+          message: "Ative pelo menos uma variação para publicar no site.",
+        });
+      }
+      const parentSku = value.sku.trim().toLowerCase();
+      value.variations.forEach((row, index) => {
+        if (!row.existingProductId && row.sku.trim().toLowerCase() === parentSku) {
+          context.addIssue({
+            code: "custom",
+            path: ["variations", index, "sku"],
+            message: "O SKU da variação não pode ser igual ao SKU do produto principal.",
+          });
+        }
+      });
+    }
     if (value.displayName !== null && value.displayName.length < 2) {
       context.addIssue({
         code: "custom",
@@ -304,6 +432,7 @@ export type CreateEcommerceProductParsed = z.output<typeof createEcommerceProduc
 export function hasStorefrontConfiguration(value: {
   isPublished: boolean;
   isFeatured: boolean;
+  hasVariations?: boolean;
   displayName: string | null;
   hasExplicitSlug?: boolean;
   slug: string | null;
@@ -319,6 +448,7 @@ export function hasStorefrontConfiguration(value: {
   return Boolean(
     value.isPublished ||
       value.isFeatured ||
+      value.hasVariations ||
       value.displayName ||
       (value.hasExplicitSlug ?? Boolean(value.slug)) ||
       value.categoryId ||
@@ -331,6 +461,52 @@ export function hasStorefrontConfiguration(value: {
       value.seoDescription,
   );
 }
+
+export const updateStoreProductSchema = z
+  .object({
+    productId: z.uuid("Produto inválido."),
+    name: z.string().trim().min(3, "Informe ao menos 3 caracteres para o nome.").max(180),
+    sku: z.string().trim().min(1, "Informe o SKU.").max(60),
+    barcode: optionalTrimmedText(80, "código de barras"),
+    location: optionalTrimmedText(80, "localização"),
+    isAccessory: z.boolean().optional().default(false),
+    internalDescription: optionalTrimmedText(2000, "descrição interna"),
+    costPrice: requiredMoney("preço de custo"),
+    salePrice: requiredMoney("preço de venda"),
+    minimumStock: requiredMoney("estoque mínimo"),
+    unit: z.string().trim().min(1, "Informe a unidade de medida.").max(10),
+    active: z.boolean().optional().default(true),
+    categoryId: optionalUuid,
+    hasVariations: z.boolean().optional().default(false),
+    variationAttributeName: optionalTrimmedText(60, "atributo da variação"),
+    variations: z.array(productVariationInputSchema).optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.hasVariations && value.variations) {
+      if (!value.variationAttributeName || value.variationAttributeName.length < 2) {
+        context.addIssue({
+          code: "custom",
+          path: ["variationAttributeName"],
+          message: "Informe o atributo das variações.",
+        });
+      }
+      validateVariationsCollection(value.variations, context, true);
+    }
+  });
+
+export const convertToVariationsSchema = z
+  .object({
+    productId: z.uuid("Produto inválido."),
+    variationAttributeName: z
+      .string({ error: "Informe o atributo das variações." })
+      .trim()
+      .min(2, "O atributo deve ter pelo menos 2 caracteres.")
+      .max(60, "O atributo deve ter no máximo 60 caracteres."),
+    variations: z.array(productVariationInputSchema).min(1, "Adicione ao menos uma variação."),
+  })
+  .superRefine((value, context) => {
+    validateVariationsCollection(value.variations, context, true);
+  });
 
 export function extractZodFieldErrors(error: z.ZodError): { error: string; fieldErrors: FieldErrors } {
   const fieldErrors: FieldErrors = {};
@@ -345,9 +521,29 @@ export function extractZodFieldErrors(error: z.ZodError): { error: string; field
 }
 
 export const ecommerceCategorySchema = z.object({
-  name: z.string().trim().min(2).max(100),
+  name: z.string().trim().min(2, "Informe ao menos 2 caracteres para a categoria.").max(100),
   description: z.string().trim().max(500).optional(),
 });
+export const updateCategorySchema = z.object({
+  categoryId: z.uuid("Categoria inválida."),
+  name: z.string().trim().min(2, "Informe ao menos 2 caracteres para a categoria.").max(100),
+  description: z.string().trim().max(500).optional(),
+});
+export const deleteCategorySchema = z
+  .object({
+    categoryId: z.uuid("Categoria inválida."),
+    mode: z.enum(["REASSIGN", "UNLINK"]),
+    reassignCategoryId: optionalUuid,
+  })
+  .superRefine((value, context) => {
+    if (value.mode === "REASSIGN" && !value.reassignCategoryId) {
+      context.addIssue({
+        code: "custom",
+        path: ["reassignCategoryId"],
+        message: "Selecione a categoria de destino para reatribuir os produtos.",
+      });
+    }
+  });
 export const optionGroupSchema = z
   .object({
     listingId: z.uuid(),
@@ -359,11 +555,28 @@ export const optionGroupSchema = z
   .refine((value) => value.maximumSelections >= value.minimumSelections, {
     message: "O máximo deve ser maior ou igual ao mínimo.",
   });
+export const updateOptionGroupSchema = z
+  .object({
+    groupId: z.uuid("Grupo inválido."),
+    name: z.string().trim().min(1, "Informe o nome do grupo.").max(80),
+    minimumSelections: z.coerce.number().int().min(0).max(20),
+    maximumSelections: z.coerce.number().int().min(1).max(20),
+    active: z.boolean().default(true),
+  })
+  .refine((value) => value.maximumSelections >= value.minimumSelections, {
+    message: "O máximo deve ser maior ou igual ao mínimo.",
+  });
 export const ecommerceOptionSchema = z.object({
   groupId: z.uuid(),
   name: z.string().trim().min(1).max(100),
   priceDelta: z.coerce.number().min(-999999).max(999999),
   position: z.coerce.number().int().min(0).max(999),
+});
+export const updateEcommerceOptionSchema = z.object({
+  optionId: z.uuid("Opção inválida."),
+  name: z.string().trim().min(1, "Informe o nome da opção.").max(80),
+  priceDelta: z.coerce.number().min(-999999).max(999999),
+  active: z.boolean().default(true),
 });
 export const ecommerceImageSchema = z.object({
   listingId: z.uuid(),

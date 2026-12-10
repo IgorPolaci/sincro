@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { ExternalLink, Plus } from "lucide-react";
+import { ExternalLink, Pencil, Plus } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SearchBar } from "@/components/shared/search-bar";
+import { ProductDeleteButton } from "@/features/products/product-delete-dialog";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { hasAccess, requireAccess } from "@/lib/access";
@@ -12,29 +13,32 @@ import { formatCurrency } from "@/lib/utils";
 
 type Listing = {
   id: string;
+  product_id: string;
   display_name: string;
   slug: string;
   online_price: number | string | null;
   promotional_price: number | string | null;
   is_published: boolean;
   is_featured: boolean;
+  has_variations: boolean;
   products: { sku: string; sale_price: number | string };
   product_categories: { name: string } | null;
   ecommerce_product_images: { storage_path: string; is_primary: boolean }[];
 };
 export default async function EcommerceProductsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   await requireAccess("ecommerce.manage", { unitType: "STORE_DELIVERY" });
-  const [{ q = "" }, supabase, { current }, canCreateProduct] = await Promise.all([
+  const [{ q = "" }, supabase, { current }, canCreateProduct, canDeleteProduct] = await Promise.all([
     searchParams,
     createClient(),
     getBusinessUnitContext(),
     hasAccess("product.create"),
+    hasAccess("product.delete"),
   ]);
   const unitId = current?.id ?? "00000000-0000-0000-0000-000000000000";
   let query = supabase
     .from("ecommerce_products")
     .select(
-      "id,display_name,slug,online_price,promotional_price,is_published,is_featured,products!inner(sku,sale_price,business_unit_id),product_categories(name),ecommerce_product_images(storage_path,is_primary,removed_at)",
+      "id,product_id,display_name,slug,online_price,promotional_price,is_published,is_featured,has_variations,products!inner(sku,sale_price,business_unit_id),product_categories(name),ecommerce_product_images(storage_path,is_primary,removed_at)",
     )
     .eq("business_unit_id", unitId)
     .eq("products.business_unit_id", unitId)
@@ -86,29 +90,39 @@ export default async function EcommerceProductsPage({ searchParams }: { searchPa
                 : null;
               const price = row.promotional_price ?? row.online_price ?? row.products.sale_price;
               return (
-                <Link
-                  href={`/ecommerce/produtos/${row.id}`}
+                <div
                   key={row.id}
-                  className="grid gap-4 px-5 py-4 text-sm transition hover:bg-slate-50 sm:grid-cols-[64px_1fr_130px_120px] sm:items-center"
+                  className="grid gap-4 px-5 py-4 text-sm transition hover:bg-slate-50 sm:grid-cols-[64px_1fr_auto_110px_auto] sm:items-center"
                 >
                   <div
                     className="h-16 w-16 rounded-lg bg-slate-100 bg-cover bg-center"
                     style={imageUrl ? { backgroundImage: `url(${imageUrl})` } : undefined}
                   />
-                  <div>
-                    <p className="font-semibold">{row.display_name}</p>
+                  <Link href={`/ecommerce/produtos/${row.id}`} className="block">
+                    <p className="font-semibold hover:text-primary">{row.display_name}</p>
                     <p className="text-muted text-xs">
                       {row.products.sku} · {row.product_categories?.name ?? "Sem categoria"} · /{row.slug}
                     </p>
-                  </div>
-                  <div className="flex gap-2">
+                  </Link>
+                  <div className="flex flex-wrap gap-2">
                     <Badge tone={row.is_published ? "success" : "neutral"}>
                       {row.is_published ? "PUBLICADO" : "RASCUNHO"}
                     </Badge>
+                    {row.has_variations && <Badge tone="neutral">COM VARIAÇÕES</Badge>}
                     {row.is_featured && <Badge tone="warning">DESTAQUE</Badge>}
                   </div>
                   <strong className="text-right">{formatCurrency(price)}</strong>
-                </Link>
+                  <div className="flex items-center justify-end gap-1">
+                    <Link
+                      href={`/ecommerce/produtos/${row.id}`}
+                      className="inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Editar
+                    </Link>
+                    {canDeleteProduct && <ProductDeleteButton productId={row.product_id} />}
+                  </div>
+                </div>
               );
             })}
           </div>

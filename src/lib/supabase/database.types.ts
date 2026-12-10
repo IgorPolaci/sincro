@@ -791,6 +791,8 @@ export type Database = {
           business_unit_id: string
           code: string
           created_at: string
+          deleted_at: string | null
+          deleted_by: string | null
           discount_type: Database["public"]["Enums"]["coupon_discount_type"]
           discount_value: number
           ends_at: string | null
@@ -809,6 +811,8 @@ export type Database = {
           business_unit_id: string
           code: string
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           discount_type: Database["public"]["Enums"]["coupon_discount_type"]
           discount_value: number
           ends_at?: string | null
@@ -826,6 +830,8 @@ export type Database = {
           business_unit_id?: string
           code?: string
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           discount_type?: Database["public"]["Enums"]["coupon_discount_type"]
           discount_value?: number
           ends_at?: string | null
@@ -1151,6 +1157,8 @@ export type Database = {
           active: boolean
           business_unit_id: string
           created_at: string
+          deleted_at: string | null
+          deleted_by: string | null
           fee: number
           id: string
           minimum_order: number
@@ -1164,6 +1172,8 @@ export type Database = {
           active?: boolean
           business_unit_id: string
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           fee?: number
           id?: string
           minimum_order?: number
@@ -1176,6 +1186,8 @@ export type Database = {
           active?: boolean
           business_unit_id?: string
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           fee?: number
           id?: string
           minimum_order?: number
@@ -1212,6 +1224,8 @@ export type Database = {
         Row: {
           active: boolean
           created_at: string
+          deleted_at: string | null
+          deleted_by: string | null
           ecommerce_product_id: string
           id: string
           maximum_selections: number
@@ -1225,6 +1239,8 @@ export type Database = {
         Insert: {
           active?: boolean
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           ecommerce_product_id: string
           id?: string
           maximum_selections?: number
@@ -1237,6 +1253,8 @@ export type Database = {
         Update: {
           active?: boolean
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           ecommerce_product_id?: string
           id?: string
           maximum_selections?: number
@@ -1267,6 +1285,8 @@ export type Database = {
         Row: {
           active: boolean
           created_at: string
+          deleted_at: string | null
+          deleted_by: string | null
           id: string
           name: string
           option_group_id: string
@@ -1279,6 +1299,8 @@ export type Database = {
         Insert: {
           active?: boolean
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           id?: string
           name: string
           option_group_id: string
@@ -1290,6 +1312,8 @@ export type Database = {
         Update: {
           active?: boolean
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           id?: string
           name?: string
           option_group_id?: string
@@ -1371,6 +1395,8 @@ export type Database = {
         Row: {
           active: boolean
           created_at: string
+          deleted_at: string | null
+          deleted_by: string | null
           ecommerce_product_id: string
           id: string
           organization_id: string
@@ -1382,6 +1408,8 @@ export type Database = {
         Insert: {
           active?: boolean
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           ecommerce_product_id: string
           id?: string
           organization_id: string
@@ -1392,6 +1420,8 @@ export type Database = {
         Update: {
           active?: boolean
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           ecommerce_product_id?: string
           id?: string
           organization_id?: string
@@ -1423,6 +1453,70 @@ export type Database = {
           },
         ]
       }
+      ecommerce_product_variations: {
+        Row: {
+          active: boolean
+          attribute_value: string
+          business_unit_id: string
+          created_at: string
+          ecommerce_product_id: string
+          id: string
+          organization_id: string
+          price_override: number | null
+          product_id: string
+          removal_reason: string | null
+          removed_at: string | null
+          sort_order: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          attribute_value: string
+          business_unit_id: string
+          created_at?: string
+          ecommerce_product_id: string
+          id?: string
+          organization_id: string
+          price_override?: number | null
+          product_id: string
+          removal_reason?: string | null
+          removed_at?: string | null
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          attribute_value?: string
+          business_unit_id?: string
+          created_at?: string
+          ecommerce_product_id?: string
+          id?: string
+          organization_id?: string
+          price_override?: number | null
+          product_id?: string
+          removal_reason?: string | null
+          removed_at?: string | null
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ecommerce_product_variations_ecommerce_product_id_fkey"
+            columns: ["ecommerce_product_id"]
+            isOneToOne: false
+            referencedRelation: "ecommerce_products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ecommerce_product_variations_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ecommerce_products: {
         Row: {
           available_for_delivery: boolean
@@ -1432,6 +1526,7 @@ export type Database = {
           created_at: string
           description: string | null
           display_name: string
+          has_variations: boolean
           id: string
           is_featured: boolean
           is_published: boolean
@@ -1451,6 +1546,7 @@ export type Database = {
           slug: string
           sort_order: number
           updated_at: string
+          variation_attribute_name: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1461,6 +1557,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           display_name: string
+          has_variations?: boolean
           id?: string
           is_featured?: boolean
           is_published?: boolean
@@ -1480,6 +1577,7 @@ export type Database = {
           slug: string
           sort_order?: number
           updated_at?: string
+          variation_attribute_name?: string | null
         }
         Update: {
           available_for_delivery?: boolean
@@ -1489,6 +1587,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           display_name?: string
+          has_variations?: boolean
           id?: string
           is_featured?: boolean
           is_published?: boolean
@@ -1508,6 +1607,7 @@ export type Database = {
           slug?: string
           sort_order?: number
           updated_at?: string
+          variation_attribute_name?: string | null
         }
         Relationships: [
           {
@@ -2031,6 +2131,9 @@ export type Database = {
           sku: string
           total: number
           unit_price: number
+          variation_attribute: string | null
+          variation_id: string | null
+          variation_value: string | null
         }
         ComputedFields: never
         Insert: {
@@ -2043,6 +2146,9 @@ export type Database = {
           sku: string
           total: number
           unit_price: number
+          variation_attribute?: string | null
+          variation_id?: string | null
+          variation_value?: string | null
         }
         Update: {
           id?: string
@@ -2054,6 +2160,9 @@ export type Database = {
           sku?: string
           total?: number
           unit_price?: number
+          variation_attribute?: string | null
+          variation_id?: string | null
+          variation_value?: string | null
         }
         Relationships: [
           {
@@ -2145,6 +2254,7 @@ export type Database = {
           cancellation_reason: string | null
           cancelled_at: string | null
           cash_change_for: number | null
+          client_request_id: string | null
           confirmed_at: string | null
           coupon_id: string | null
           created_at: string
@@ -2174,6 +2284,7 @@ export type Database = {
           cancellation_reason?: string | null
           cancelled_at?: string | null
           cash_change_for?: number | null
+          client_request_id?: string | null
           confirmed_at?: string | null
           coupon_id?: string | null
           created_at?: string
@@ -2202,6 +2313,7 @@ export type Database = {
           cancellation_reason?: string | null
           cancelled_at?: string | null
           cash_change_for?: number | null
+          client_request_id?: string | null
           confirmed_at?: string | null
           coupon_id?: string | null
           created_at?: string
@@ -2507,11 +2619,13 @@ export type Database = {
           description: string | null
           id: string
           is_accessory: boolean
+          is_variation_parent: boolean
           location: string | null
           minimum_stock: number
           name: string
           notes: string | null
           organization_id: string
+          parent_product_id: string | null
           sale_price: number
           sku: string
           supplier_id: string | null
@@ -2535,11 +2649,13 @@ export type Database = {
           description?: string | null
           id?: string
           is_accessory?: boolean
+          is_variation_parent?: boolean
           location?: string | null
           minimum_stock?: number
           name: string
           notes?: string | null
           organization_id: string
+          parent_product_id?: string | null
           sale_price?: number
           sku: string
           supplier_id?: string | null
@@ -2562,11 +2678,13 @@ export type Database = {
           description?: string | null
           id?: string
           is_accessory?: boolean
+          is_variation_parent?: boolean
           location?: string | null
           minimum_stock?: number
           name?: string
           notes?: string | null
           organization_id?: string
+          parent_product_id?: string | null
           sale_price?: number
           sku?: string
           supplier_id?: string | null
@@ -5191,6 +5309,7 @@ export type Database = {
           retry_after: number
         }[]
       }
+      convert_product_to_variations: { Args: { p_input: Json }; Returns: Json }
       convert_quote_to_sale: {
         Args: {
           p_cash_session_id?: string
@@ -5215,41 +5334,41 @@ export type Database = {
         Returns: string
       }
       create_ecommerce_product: { Args: { p_input: Json }; Returns: Json }
-      create_public_order:
-        | {
-            Args: {
-              p_address: Json
-              p_cash_change_for: number
-              p_coupon_code: string
-              p_customer_name: string
-              p_customer_phone: string
-              p_delivery_zone_id: string
-              p_fulfillment: Database["public"]["Enums"]["fulfillment_type"]
-              p_items: Json
-              p_notes?: string
-              p_payment_method: Database["public"]["Enums"]["payment_method"]
-              p_slug: string
-            }
-            Returns: Json
-          }
-        | {
-            Args: {
-              p_address: Json
-              p_cash_change_for: number
-              p_checkout_token?: string
-              p_coupon_code: string
-              p_customer_name: string
-              p_customer_phone: string
-              p_delivery_zone_id: string
-              p_expected_total?: number
-              p_fulfillment: Database["public"]["Enums"]["fulfillment_type"]
-              p_items: Json
-              p_notes?: string
-              p_payment_method: Database["public"]["Enums"]["payment_method"]
-              p_slug: string
-            }
-            Returns: Json
-          }
+      create_public_order: {
+        Args: {
+          p_address: Json
+          p_cash_change_for: number
+          p_checkout_token?: string
+          p_client_request_id?: string
+          p_coupon_code: string
+          p_customer_name: string
+          p_customer_phone: string
+          p_delivery_zone_id: string
+          p_expected_delivery_fee?: number
+          p_expected_discount?: number
+          p_expected_subtotal?: number
+          p_expected_total?: number
+          p_fulfillment: Database["public"]["Enums"]["fulfillment_type"]
+          p_items: Json
+          p_notes?: string
+          p_payment_method: Database["public"]["Enums"]["payment_method"]
+          p_slug: string
+        }
+        Returns: Json
+      }
+      delete_coupon: { Args: { p_coupon_id: string }; Returns: Json }
+      delete_delivery_zone: { Args: { p_zone_id: string }; Returns: Json }
+      delete_ecommerce_option: { Args: { p_option_id: string }; Returns: Json }
+      delete_ecommerce_option_group: { Args: { p_group_id: string }; Returns: Json }
+      delete_product_category_controlled: {
+        Args: {
+          p_category_id: string
+          p_mode: string
+          p_reassign_category_id?: string | null
+        }
+        Returns: Json
+      }
+      delete_product_controlled: { Args: { p_input: Json }; Returns: Json }
       create_quote: {
         Args: {
           p_business_unit_id: string
@@ -5329,6 +5448,10 @@ export type Database = {
       }
       get_checkout_conversion_metrics: {
         Args: { p_business_unit_id: string; p_from?: string; p_to?: string }
+        Returns: Json
+      }
+      get_product_deletion_impact: {
+        Args: { p_product_id: string; p_variation_id?: string | null }
         Returns: Json
       }
       get_public_catalog: { Args: { p_slug: string }; Returns: Json }
@@ -5475,6 +5598,10 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      restore_deleted_entity: {
+        Args: { p_entity: string; p_id: string }
+        Returns: Json
+      }
       reverse_service_order_billing: {
         Args: {
           p_cash_session_id?: string
@@ -5612,6 +5739,10 @@ export type Database = {
         Args: { p_business_unit_id: string }
         Returns: Json
       }
+      toggle_ecommerce_entity_safe: {
+        Args: { p_active: boolean; p_entity: string; p_id: string }
+        Returns: Json
+      }
       transfer_inventory: {
         Args: {
           p_from_business_unit_id: string
@@ -5631,10 +5762,56 @@ export type Database = {
         }
         Returns: undefined
       }
+      update_coupon: {
+        Args: {
+          p_active?: boolean
+          p_code: string
+          p_coupon_id: string
+          p_discount_type: Database["public"]["Enums"]["coupon_discount_type"]
+          p_discount_value: number
+          p_ends_at?: string | null
+          p_maximum_discount?: number | null
+          p_minimum_order: number
+          p_starts_at?: string | null
+          p_usage_limit?: number | null
+        }
+        Returns: Json
+      }
       update_customer: {
         Args: { p_address?: Json; p_customer: Json; p_customer_id: string }
         Returns: string
       }
+      update_delivery_zone: {
+        Args: {
+          p_active?: boolean
+          p_fee: number
+          p_minimum_order: number
+          p_name: string
+          p_neighborhood: string
+          p_zone_id: string
+        }
+        Returns: Json
+      }
+      update_ecommerce_option: {
+        Args: {
+          p_active?: boolean
+          p_name: string
+          p_option_id: string
+          p_price_delta: number
+        }
+        Returns: Json
+      }
+      update_ecommerce_option_group: {
+        Args: {
+          p_active?: boolean
+          p_group_id: string
+          p_maximum_selections: number
+          p_minimum_selections: number
+          p_name: string
+        }
+        Returns: Json
+      }
+      update_store_product: { Args: { p_input: Json }; Returns: Json }
       update_service_order_details: {
         Args: {
           p_accessories?: string

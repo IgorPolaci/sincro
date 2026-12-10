@@ -5,6 +5,8 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import {
   CouponForm,
+  CouponsList,
+  DeliveryZonesList,
   OpeningHoursForm,
   StoreClosureForm,
   StoreSettingsForm,
@@ -13,7 +15,6 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { requireAccess } from "@/lib/access";
-import { formatCurrency } from "@/lib/utils";
 
 export default async function DeliverySettingsPage() {
   await requireAccess("delivery_settings.manage", { unitType: "STORE_DELIVERY" });
@@ -40,11 +41,13 @@ export default async function DeliverySettingsPage() {
       .from("delivery_zones")
       .select("id,name,neighborhood,fee,minimum_order,active")
       .eq("business_unit_id", current.id)
+      .is("deleted_at", null)
       .order("name"),
     supabase
       .from("coupons")
-      .select("id,code,discount_type,discount_value,minimum_order,usage_count,usage_limit,active")
+      .select("id,code,discount_type,discount_value,minimum_order,maximum_discount,usage_count,usage_limit,starts_at,ends_at,active")
       .eq("business_unit_id", current.id)
+      .is("deleted_at", null)
       .order("created_at", { ascending: false }),
     supabase.from("organizations").select("catalog_slug").single(),
     supabase
@@ -118,42 +121,13 @@ export default async function DeliverySettingsPage() {
           <div className="border-b px-5 py-4">
             <h2 className="font-semibold">Áreas ativas</h2>
           </div>
-          <div className="divide-y">
-            {zones?.map((zone) => (
-              <div key={zone.id} className="flex justify-between px-5 py-4 text-sm">
-                <div>
-                  <p className="font-medium">{zone.name}</p>
-                  <p className="text-muted text-xs">
-                    {zone.neighborhood} · mínimo {formatCurrency(zone.minimum_order)}
-                  </p>
-                </div>
-                <strong>{formatCurrency(zone.fee)}</strong>
-              </div>
-            ))}
-          </div>
+          <DeliveryZonesList zones={zones ?? []} />
         </Card>
         <Card>
           <div className="border-b px-5 py-4">
             <h2 className="font-semibold">Cupons</h2>
           </div>
-          <div className="divide-y">
-            {coupons?.map((coupon) => (
-              <div key={coupon.id} className="flex justify-between px-5 py-4 text-sm">
-                <div>
-                  <p className="font-medium">{coupon.code}</p>
-                  <p className="text-muted text-xs">
-                    Mínimo {formatCurrency(coupon.minimum_order)} · {coupon.usage_count}/{coupon.usage_limit ?? "∞"}{" "}
-                    usos
-                  </p>
-                </div>
-                <strong>
-                  {coupon.discount_type === "PERCENT"
-                    ? `${coupon.discount_value}%`
-                    : formatCurrency(coupon.discount_value)}
-                </strong>
-              </div>
-            ))}
-          </div>
+          <CouponsList coupons={coupons ?? []} />
         </Card>
       </div>
     </>

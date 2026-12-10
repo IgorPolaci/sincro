@@ -1,26 +1,51 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { productSchema, type ProductFormValues } from "@/lib/validations/product";
-import { createProduct } from "./actions";
+import { createProduct, updateAssistanceProduct } from "./actions";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
-export function ProductForm() {
+export function ProductForm({
+  initialProduct,
+}: {
+  initialProduct?: ProductFormValues & { id: string };
+}) {
+  const router = useRouter();
   const [pending, start] = useTransition();
   const [serverError, setServerError] = useState<string>();
+  const [savedMessage, setSavedMessage] = useState<string>();
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema),
-    defaultValues: { cost_price: 0, sale_price: 0, minimum_stock: 0, unit: "UN", is_accessory: false },
+    defaultValues: initialProduct ?? {
+      cost_price: 0,
+      sale_price: 0,
+      minimum_stock: 0,
+      unit: "UN",
+      is_accessory: false,
+    },
   });
   const submit = handleSubmit((values) =>
     start(async () => {
+      setServerError(undefined);
+      setSavedMessage(undefined);
+      if (initialProduct) {
+        const result = await updateAssistanceProduct(initialProduct.id, values);
+        if (result.error) {
+          setServerError(result.error);
+          return;
+        }
+        setSavedMessage("Produto atualizado.");
+        router.refresh();
+        return;
+      }
       const result = await createProduct(values);
       setServerError(result.error);
     }),
@@ -63,6 +88,7 @@ export function ProductForm() {
         />
       </label>
       {serverError && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{serverError}</p>}
+      {savedMessage && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{savedMessage}</p>}
       <div className="flex justify-end">
         <Button disabled={pending}>{pending ? "Salvando…" : "Salvar produto"}</Button>
       </div>

@@ -27,10 +27,15 @@ export const publicOrderSchema = z
     notes: z.string().trim().max(500).optional(),
     checkoutToken: z.string().trim().optional(),
     expectedTotal: z.number().optional(),
+    expectedSubtotal: z.number().optional(),
+    expectedDeliveryFee: z.number().optional(),
+    expectedDiscount: z.number().optional(),
+    clientRequestId: z.uuid().optional(),
     items: z
       .array(
         z.object({
           product_id: z.uuid(),
+          variation_id: z.uuid().nullable().optional(),
           quantity: z.number().positive().max(999),
           option_ids: z.array(z.uuid()).max(50).default([]),
         }),
@@ -52,6 +57,7 @@ export const quoteOrderSchema = z.object({
     .array(
       z.object({
         product_id: z.uuid(),
+        variation_id: z.uuid().nullable().optional(),
         quantity: z.number().positive().max(999),
         option_ids: z.array(z.uuid()).max(50).default([]),
       }),
@@ -113,6 +119,10 @@ export const deliveryZoneSchema = z.object({
   fee: z.coerce.number().min(0).max(99999),
   minimumOrder: z.coerce.number().min(0).max(999999),
 });
+export const updateDeliveryZoneSchema = deliveryZoneSchema.extend({
+  zoneId: z.uuid("Área inválida."),
+  active: z.boolean().default(true),
+});
 export const couponSchema = z.object({
   code: z
     .string()
@@ -127,4 +137,20 @@ export const couponSchema = z.object({
     .union([z.coerce.number().int().positive(), z.literal("")])
     .optional()
     .transform((value) => (value === "" ? null : (value ?? null))),
+});
+export const updateCouponSchema = couponSchema.extend({
+  couponId: z.uuid("Cupom inválido."),
+  maximumDiscount: z
+    .union([z.coerce.number().min(0).max(999999), z.literal(""), z.null()])
+    .optional()
+    .transform((value) => (value === "" || value === undefined ? null : value)),
+  startsAt: z
+    .union([z.string().trim(), z.null()])
+    .optional()
+    .transform((value) => (value ? value : null)),
+  endsAt: z
+    .union([z.string().trim(), z.null()])
+    .optional()
+    .transform((value) => (value ? value : null)),
+  active: z.boolean().default(true),
 });

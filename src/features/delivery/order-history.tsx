@@ -20,7 +20,14 @@ export type OrderHistoryRow = {
   delivered_at: string | null;
   cancelled_at: string | null;
   cancellation_reason: string | null;
-  online_order_items: { id: string; product_name: string; quantity: number | string }[];
+  online_order_items: {
+    id: string;
+    product_name: string;
+    sku?: string;
+    variation_attribute?: string | null;
+    variation_value?: string | null;
+    quantity: number | string;
+  }[];
 };
 
 export type OrderHistoryFilters = {
@@ -256,7 +263,12 @@ function statusDate(order: OrderHistoryRow) {
 
 function itemSummary(order: OrderHistoryRow) {
   if (!order.online_order_items.length) return "Itens não disponíveis";
-  const visible = order.online_order_items.slice(0, 2).map((item) => `${Number(item.quantity)}× ${item.product_name}`);
+  const visible = order.online_order_items
+    .slice(0, 2)
+    .map(
+      (item) =>
+        `${Number(item.quantity)}× ${item.product_name}${item.variation_value ? ` (${item.variation_value})` : ""}`,
+    );
   const remaining = order.online_order_items.length - visible.length;
   return `${visible.join(" · ")}${remaining > 0 ? ` · +${remaining} item${remaining === 1 ? "" : "s"}` : ""}`;
 }

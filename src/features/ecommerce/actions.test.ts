@@ -90,20 +90,26 @@ function setupDefaultMocks() {
     }
     return { data: null, error: null };
   });
+  const makeChain = (rows: unknown[] = []) => {
+    const res = { data: rows, error: null };
+    const chain: Record<string, unknown> & PromiseLike<typeof res> = {
+      then: (onFulfilled, onRejected) => Promise.resolve(res).then(onFulfilled, onRejected),
+      select: () => chain,
+      eq: () => chain,
+      is: () => chain,
+      order: () => chain,
+      maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+    };
+    return chain;
+  };
+
   mockFrom.mockImplementation((table: string) => {
     if (table === "product_categories") {
-      return {
-        select: () => ({
-          eq: () => ({
-            is: () => ({
-              order: async () => ({ data: [{ id: "cat-1", name: "Cabos" }], error: null }),
-            }),
-          }),
-        }),
-      };
+      return makeChain([{ id: "cat-1", name: "Cabos" }]);
     }
     if (table === "ecommerce_products") {
       return {
+        ...makeChain([]),
         update: () => ({
           eq: () => ({
             eq: async () => ({ error: null }),
@@ -111,9 +117,7 @@ function setupDefaultMocks() {
         }),
       };
     }
-    return {
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
-    };
+    return makeChain([]);
   });
 }
 

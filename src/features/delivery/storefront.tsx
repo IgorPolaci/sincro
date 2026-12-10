@@ -9,6 +9,13 @@ import {
   recordCheckoutAttemptAction,
   type PublicOrderQuote,
 } from "./actions";
+import {
+  addItemToStorefrontCart,
+  type StorefrontCartItem,
+  type StorefrontOptionGroup,
+  type StorefrontProduct,
+} from "./storefront-cart";
+import { computeVariablePricing, formatVariationAvailability, type CatalogVariation } from "@/lib/variations";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,35 +55,11 @@ type StoreStatus = {
 };
 
 type Suggestion = { source_product_id: string; suggested_product_id: string };
-type ProductOption = { id: string; name: string; price_delta: number | string };
-type OptionGroup = { id: string; name: string; minimum: number; maximum: number; options: ProductOption[] };
-type ProductImage = { path: string; alt: string | null; primary: boolean };
-type Product = {
-  id: string;
-  listing_id: string;
-  name: string;
-  slug: string;
-  description: string | null;
-  category_id: string | null;
-  price: number | string;
-  regular_price: number | string;
-  promotional: boolean;
-  available: number | string;
-  featured: boolean;
-  delivery: boolean;
-  pickup: boolean;
-  images: ProductImage[];
-  option_groups: OptionGroup[];
-};
+type OptionGroup = StorefrontOptionGroup;
+type Product = StorefrontProduct;
 type Category = { id: string; name: string; description?: string | null };
 type Zone = { id: string; name: string; neighborhood: string; fee: number | string; minimum_order: number | string };
-type CartItem = Product & {
-  cartId: string;
-  quantity: number;
-  optionIds: string[];
-  optionSummary: string;
-  unitPrice: number;
-};
+type CartItem = StorefrontCartItem;
 
 export function Storefront({
   store,
@@ -135,11 +118,17 @@ export function Storefront({
   const [serverQuote, setServerQuote] = useState<PublicOrderQuote | null>(null);
   const [isQuoting, setIsQuoting] = useState(false);
 
-  // Price change alert for reconfirmation
+  // Price / quote change alert for reconfirmation
   const [priceChangeConfirmation, setPriceChangeConfirmation] = useState<{
     newQuote: PublicOrderQuote;
     message: string;
   } | null>(null);
+
+  const clientRequestIdRef = useRef<string>(
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-0000-4000-8000-000000000000`,
+  );
 
   const checkoutAttemptRecorded = useRef(false);
   const hadCouponAttemptRef = useRef(false);
@@ -171,6 +160,7 @@ export function Storefront({
         couponCode: appliedCoupon || null,
         items: cart.map((item) => ({
           product_id: item.id,
+          variation_id: item.variationId,
           quantity: item.quantity,
           option_ids: item.optionIds,
         })),
@@ -191,8 +181,8 @@ export function Storefront({
     (product) =>
       (categoryId === "all" || product.category_id === categoryId) &&
       product.name.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")) &&
-      (fulfillment !== "DELIVERY" || product.delivery) &&
-      (fulfillment !== "PICKUP" || product.pickup),
+      (fulfillment !== "DELIVERY" || (product.available_for_delivery ?? product.delivery ?? true)) &&
+      (fulfillment !== "PICKUP" || (product.available_for_pickup ?? product.pickup ?? true)),
   );
 
   const localSubtotal = useMemo(() => cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0), [cart]);
@@ -214,29 +204,28 @@ export function Storefront({
     return products.filter((product) => suggestedIds.has(product.id) && !cartIds.has(product.id)).slice(0, 4);
   }, [cart, products, suggestions]);
 
-  function beginAdd(product: Product) {
-    if (Number(product.available) <= 0) return;
-    if (product.option_groups.length) setCustomizing(product);
-    else add(product, []);
+  function rotateRequestId() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      clientRequestIdRef.current = crypto.randomUUID();
+    }
   }
 
-  function add(product: Product, optionIds: string[]) {
-    const selected = product.option_groups.flatMap((group) =>
-      group.options
-        .filter((option) => optionIds.includes(option.id))
-        .map((option) => ({ ...option, group: group.name })),
-    );
-    const unitPrice = Number(product.price) + selected.reduce((sum, option) => sum + Number(option.price_delta), 0);
-    const cartId = `${product.id}:${[...optionIds].sort().join(",")}`;
-    const optionSummary = selected.map((option) => `${option.group}: ${option.name}`).join(" · ");
-    setCart((current) => {
-      const existing = current.find((item) => item.cartId === cartId);
-      return existing
-        ? current.map((item) =>
-            item.cartId === cartId ? { ...item, quantity: Math.min(item.quantity + 1, Number(item.available)) } : item,
-          )
-        : [...current, { ...product, cartId, quantity: 1, optionIds, optionSummary, unitPrice }];
-    });
+  function beginAdd(product: Product) {
+    if (product.has_variations) {
+      const pricing = computeVariablePricing(product.variations ?? []);
+      if (pricing.buyableCount <= 0) return;
+      setCustomizing(product);
+      return;
+    }
+    if (Number(product.available) <= 0) return;
+    if (product.option_groups.length) setCustomizing(product);
+    else add(product, [], null);
+  }
+
+  function add(product: Product, optionIds: string[], variation: CatalogVariation | null = null) {
+    setCart((current) => addItemToStorefrontCart(current, product, optionIds, variation));
+    setPriceChangeConfirmation(null);
+    rotateRequestId();
     setCustomizing(null);
   }
 
@@ -244,10 +233,12 @@ export function Storefront({
     setCart((current) =>
       current.map((item) =>
         item.cartId === cartId
-          ? { ...item, quantity: Math.max(1, Math.min(item.quantity + delta, Number(item.available))) }
+          ? { ...item, quantity: Math.max(1, Math.min(item.quantity + delta, item.maxQty)) }
           : item,
       ),
     );
+    setPriceChangeConfirmation(null);
+    rotateRequestId();
   }
 
   function applyCoupon() {
@@ -275,13 +266,51 @@ export function Storefront({
     }
   }
 
-  async function executeOrderSubmit(confirmedExpectedTotal?: number) {
+  async function executeOrderSubmit(confirmedQuote?: PublicOrderQuote) {
     if (isSubmitting || pending) return;
     setIsSubmitting(true);
     setError(undefined);
 
     startTransition(async () => {
       try {
+        const quoteCheck = confirmedQuote
+          ? null
+          : await quotePublicOrder({
+              slug: store.slug,
+              fulfillment,
+              deliveryZoneId: zoneId || null,
+              couponCode: appliedCoupon || null,
+              items: cart.map((item) => ({
+                product_id: item.id,
+                variation_id: item.variationId,
+                quantity: item.quantity,
+                option_ids: item.optionIds,
+              })),
+            });
+
+        if (quoteCheck?.quote) {
+          setServerQuote(quoteCheck.quote);
+          const issues = quoteCheck.quote.issues ?? [];
+          if (issues.length > 0) {
+            setError(issues.map((i) => i.message).join(" "));
+            return;
+          }
+          const totalsShifted =
+            activeServerQuote &&
+            (Math.round(quoteCheck.quote.total * 100) !== Math.round(activeServerQuote.total * 100) ||
+              Math.round(quoteCheck.quote.delivery_fee * 100) !== Math.round(activeServerQuote.delivery_fee * 100) ||
+              Math.round(quoteCheck.quote.discount * 100) !== Math.round(activeServerQuote.discount * 100));
+          if (totalsShifted || Math.round(quoteCheck.quote.subtotal * 100) !== Math.round(localSubtotal * 100)) {
+            setPriceChangeConfirmation({
+              newQuote: quoteCheck.quote,
+              message:
+                "Os valores de itens, entrega ou desconto foram atualizados no catálogo. Revise o novo resumo antes de confirmar.",
+            });
+            return;
+          }
+        }
+
+        const expectedRef = confirmedQuote ?? quoteCheck?.quote ?? activeServerQuote;
         const payload = {
           slug: store.slug,
           customerName,
@@ -302,17 +331,39 @@ export function Storefront({
           couponCode: appliedCoupon || undefined,
           notes: notes || undefined,
           checkoutToken: sessionToken,
-          expectedTotal: confirmedExpectedTotal ?? estimatedTotal,
-          items: cart.map((item) => ({ product_id: item.id, quantity: item.quantity, option_ids: item.optionIds })),
+          expectedTotal: expectedRef ? expectedRef.total : estimatedTotal,
+          expectedSubtotal: expectedRef ? expectedRef.subtotal : subtotal,
+          expectedDeliveryFee: expectedRef ? expectedRef.delivery_fee : fee,
+          expectedDiscount: expectedRef ? expectedRef.discount : discount,
+          clientRequestId: clientRequestIdRef.current,
+          items: cart.map((item) => ({
+            product_id: item.id,
+            variation_id: item.variationId ?? undefined,
+            quantity: item.quantity,
+            option_ids: item.optionIds,
+          })),
         };
 
         const result = await createPublicOrder(payload);
 
         if (result.code === "PRICE_CHANGED") {
-          if (result.newQuote) {
-            setServerQuote(result.newQuote);
+          const fresh = await quotePublicOrder({
+            slug: store.slug,
+            fulfillment,
+            deliveryZoneId: zoneId || null,
+            couponCode: appliedCoupon || null,
+            items: cart.map((item) => ({
+              product_id: item.id,
+              variation_id: item.variationId,
+              quantity: item.quantity,
+              option_ids: item.optionIds,
+            })),
+          });
+          const updatedQuote = fresh.quote ?? result.newQuote;
+          if (updatedQuote) {
+            setServerQuote(updatedQuote);
             setPriceChangeConfirmation({
-              newQuote: result.newQuote,
+              newQuote: updatedQuote,
               message:
                 result.error ||
                 "O valor dos itens, taxa ou cupom foi atualizado pelo sistema. Por favor, revise o novo resumo e confirme.",
@@ -324,9 +375,23 @@ export function Storefront({
         }
 
         if (result.error) {
+          const fresh = await quotePublicOrder({
+            slug: store.slug,
+            fulfillment,
+            deliveryZoneId: zoneId || null,
+            couponCode: appliedCoupon || null,
+            items: cart.map((item) => ({
+              product_id: item.id,
+              variation_id: item.variationId,
+              quantity: item.quantity,
+              option_ids: item.optionIds,
+            })),
+          });
+          if (fresh.quote) setServerQuote(fresh.quote);
           setError(result.error);
         } else if (result.order) {
           setPriceChangeConfirmation(null);
+          rotateRequestId();
           setOrder(result.order);
         }
       } finally {
@@ -466,8 +531,14 @@ export function Storefront({
                   <div key={item.cartId} className="flex items-center gap-3 text-sm">
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{item.name}</p>
+                      {item.variationValue && (
+                        <p className="text-xs font-medium text-slate-700">
+                          {item.variationAttribute ? `${item.variationAttribute}: ` : "Variação: "}
+                          {item.variationValue}
+                        </p>
+                      )}
                       {item.optionSummary && (
-                        <p className="text-muted line-clamp-2 text-[11px]">{item.optionSummary}</p>
+                        <p className="text-muted line-clamp-2 text-[11px]">Complementos: {item.optionSummary}</p>
                       )}
                       <p className="text-muted text-xs">{formatCurrency(item.unitPrice * item.quantity)}</p>
                     </div>
@@ -480,7 +551,11 @@ export function Storefront({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCart((current) => current.filter((row) => row.cartId !== item.cartId))}
+                      onClick={() => {
+                        setCart((current) => current.filter((row) => row.cartId !== item.cartId));
+                        setPriceChangeConfirmation(null);
+                        rotateRequestId();
+                      }}
                       className="p-1 text-red-600"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -740,6 +815,18 @@ export function Storefront({
             </div>
           </div>
 
+          {/* Alerta quando itens, área, cupom ou complementos mudarem no carrinho aberto */}
+          {activeServerQuote?.issues && activeServerQuote.issues.length > 0 && (
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+              <strong className="block font-semibold text-red-900">Revise seu carrinho antes de finalizar:</strong>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {activeServerQuote.issues.map((issue, idx) => (
+                  <li key={`${issue.code}-${idx}`}>{issue.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Modal / Alerta de confirmação quando preço ou taxas mudam */}
           {priceChangeConfirmation && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
@@ -760,7 +847,19 @@ export function Storefront({
                     type="button"
                     className="mt-3 h-9 w-full bg-amber-700 px-3 text-xs text-white hover:bg-amber-800"
                     disabled={isSubmitting || pending}
-                    onClick={() => executeOrderSubmit(priceChangeConfirmation.newQuote.total)}
+                    onClick={() => {
+                      setCart((current) =>
+                        current.map((line) => {
+                          const quotedLine = priceChangeConfirmation.newQuote.items.find(
+                            (qi) =>
+                              qi.product_id === line.id &&
+                              (qi.variation_id ?? null) === (line.variationId ?? null),
+                          );
+                          return quotedLine ? { ...line, unitPrice: Number(quotedLine.unit_price) } : line;
+                        }),
+                      );
+                      executeOrderSubmit(priceChangeConfirmation.newQuote);
+                    }}
                   >
                     Concordar e confirmar com novo valor
                   </Button>
@@ -836,7 +935,21 @@ function ProductSection({
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {products.map((product) => {
           const image = product.images.find((item) => item.primary) ?? product.images[0];
-          const soldOut = Number(product.available) <= 0;
+          const isVariable = Boolean(product.has_variations);
+          const pricing = isVariable ? computeVariablePricing(product.variations ?? []) : null;
+          const soldOut = isVariable ? (pricing?.buyableCount ?? 0) <= 0 : Number(product.available) <= 0;
+          const displayPrice = isVariable ? (pricing?.minBuyablePrice ?? Number(product.price)) : Number(product.price);
+          const pricePrefix = isVariable && pricing?.hasPriceRange ? "A partir de " : "";
+          const availabilityText = isVariable
+            ? formatVariationAvailability(product.variation_attribute_name, pricing?.buyableCount ?? 0)
+            : soldOut
+              ? "Sem estoque"
+              : `${Number(product.available)} disponíveis`;
+          const buttonLabel = soldOut
+            ? "Esgotado"
+            : isVariable || product.option_groups.length
+              ? "Escolher"
+              : "Adicionar";
           return (
             <article
               key={product.id}
@@ -859,13 +972,14 @@ function ProductSection({
                 </p>
                 <div className="mt-4 flex items-end justify-between">
                   <div>
-                    {product.promotional && (
+                    {product.promotional && !isVariable && (
                       <p className="text-muted text-xs line-through">{formatCurrency(product.regular_price)}</p>
                     )}
-                    <p className="font-bold text-[var(--store-color)]">{formatCurrency(product.price)}</p>
-                    <p className="text-muted text-xs">
-                      {soldOut ? "Sem estoque" : `${Number(product.available)} disponíveis`}
+                    <p className="font-bold text-[var(--store-color)]">
+                      {pricePrefix}
+                      {formatCurrency(displayPrice)}
                     </p>
+                    <p className="text-muted text-xs">{availabilityText}</p>
                   </div>
                   <Button
                     type="button"
@@ -875,7 +989,7 @@ function ProductSection({
                     onClick={() => onAdd(product)}
                   >
                     {!soldOut && <Plus className="h-4 w-4" />}
-                    {soldOut ? "Esgotado" : product.option_groups.length ? "Escolher" : "Adicionar"}
+                    {buttonLabel}
                   </Button>
                 </div>
               </div>
@@ -896,13 +1010,24 @@ function ProductCustomizer({
   product: Product;
   assetUrl: (path: string) => string;
   onClose: () => void;
-  onAdd: (product: Product, optionIds: string[]) => void;
+  onAdd: (product: Product, optionIds: string[], variation: CatalogVariation | null) => void;
 }) {
+  const isVariable = Boolean(product.has_variations);
+  const variations = useMemo(() => (product.variations ?? []).filter((v) => v.active), [product.variations]);
+  const [selectedVariationId, setSelectedVariationId] = useState<string | null>(() => {
+    if (!isVariable) return null;
+    const firstBuyable = variations.find((v) => Number(v.available) > 0);
+    return firstBuyable?.id ?? null;
+  });
+  const selectedVariation = isVariable ? (variations.find((v) => v.id === selectedVariationId) ?? null) : null;
+
   const [selected, setSelected] = useState<string[]>([]);
-  const invalid = product.option_groups.some((group) => {
+  const invalidOptions = product.option_groups.some((group) => {
     const count = group.options.filter((option) => selected.includes(option.id)).length;
     return count < group.minimum || count > group.maximum;
   });
+  const invalidVariation = isVariable && (!selectedVariation || Number(selectedVariation.available) <= 0);
+  const invalid = invalidOptions || invalidVariation;
 
   function toggle(group: OptionGroup, id: string) {
     setSelected((current) => {
@@ -921,6 +1046,10 @@ function ProductCustomizer({
     .flatMap((group) => group.options)
     .filter((option) => selected.includes(option.id))
     .reduce((sum, option) => sum + Number(option.price_delta), 0);
+  const basePrice = selectedVariation ? Number(selectedVariation.price) : Number(product.price);
+  const maxOrderQty = selectedVariation
+    ? Math.min(Number(selectedVariation.available), product.max_per_order ? Number(product.max_per_order) : Infinity)
+    : Math.min(Number(product.available), product.max_per_order ? Number(product.max_per_order) : Infinity);
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-end bg-black/40 p-0 sm:place-items-center sm:p-5">
@@ -936,11 +1065,53 @@ function ProductCustomizer({
             <h2 className="text-xl font-bold">{product.name}</h2>
             <p className="text-muted mt-1 text-sm">{product.description}</p>
           </div>
-          <button onClick={onClose} className="rounded-lg p-2 hover:bg-slate-100">
+          <button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-slate-100">
             <X />
           </button>
         </div>
+
         <div className="mt-5 space-y-5">
+          {isVariable && (
+            <fieldset>
+              <legend className="font-semibold">
+                {product.variation_attribute_name || "Variação"}{" "}
+                <span className="text-xs font-normal text-red-600">* obrigatório</span>
+              </legend>
+              <div className="mt-2 space-y-2">
+                {variations.map((variation) => {
+                  const varSoldOut = Number(variation.available) <= 0;
+                  return (
+                    <label
+                      key={variation.id}
+                      className={`flex items-center justify-between rounded-lg border p-3 text-sm ${
+                        varSoldOut ? "cursor-not-allowed bg-slate-50 opacity-60" : "cursor-pointer hover:border-slate-400"
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <input
+                          type="radio"
+                          name={`variation-${product.id}`}
+                          disabled={varSoldOut}
+                          checked={selectedVariationId === variation.id}
+                          onChange={() => setSelectedVariationId(variation.id)}
+                        />
+                        <span>
+                          <span className="font-medium">{variation.attribute_value}</span>
+                          <span className="text-muted ml-2 text-xs">
+                            {varSoldOut ? "Esgotado" : `${Number(variation.available)} disponíveis`}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="font-semibold">
+                        {varSoldOut ? "Esgotado" : formatCurrency(variation.price)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
+
           {product.option_groups.map((group) => (
             <fieldset key={group.id}>
               <legend className="font-semibold">
@@ -973,9 +1144,15 @@ function ProductCustomizer({
             </fieldset>
           ))}
         </div>
+
         <div className="mt-6 flex items-center justify-between border-t pt-5">
-          <strong>{formatCurrency(Number(product.price) + extra)}</strong>
-          <Button type="button" disabled={invalid} onClick={() => onAdd(product, selected)}>
+          <div>
+            <strong className="block">{formatCurrency(basePrice + extra)}</strong>
+            {Number.isFinite(maxOrderQty) && maxOrderQty > 0 && (
+              <span className="text-muted text-[11px]">Limite atual: {maxOrderQty} un.</span>
+            )}
+          </div>
+          <Button type="button" disabled={invalid} onClick={() => onAdd(product, selected, selectedVariation)}>
             Adicionar ao carrinho
           </Button>
         </div>
