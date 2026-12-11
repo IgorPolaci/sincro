@@ -7,7 +7,7 @@ import { getAdministrativeAppUrl } from "@/lib/domains";
 
 const payloadSchema = z.object({
   accessToken: z.string().min(20),
-  refreshToken: z.string().min(20),
+  refreshToken: z.string().min(1),
   businessUnitId: z.uuid(),
   destination: z.enum(["ASSISTANCE", "DELIVERY"]),
 });
@@ -66,13 +66,14 @@ export async function getBrowserBinding(destination: "ASSISTANCE" | "DELIVERY"):
   return sha256Hex(material);
 }
 
-async function encryptPayload(payload: z.infer<typeof payloadSchema>): Promise<string> {
+export async function encryptPayload(payload: z.infer<typeof payloadSchema>): Promise<string> {
+  const validated = payloadSchema.parse(payload);
   const iv = new Uint8Array(12);
   crypto.getRandomValues(iv);
   const encrypted = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     await importKey(),
-    encoder.encode(JSON.stringify(payload)) as unknown as BufferSource,
+    encoder.encode(JSON.stringify(validated)) as unknown as BufferSource,
   );
   return `v1.${await keyFingerprint()}.${base64UrlEncode(iv)}.${base64UrlEncode(new Uint8Array(encrypted))}`;
 }

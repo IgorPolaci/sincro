@@ -51,6 +51,15 @@ export async function GET(request: NextRequest) {
         headers: { "Cache-Control": "no-store" },
       });
     }
+    if (error instanceof z.ZodError) {
+      console.error("Business unit handoff payload validation failed", {
+        fields: error.issues.map((issue) => issue.path.join(".")),
+      });
+      return new NextResponse("Dados da sessão inválidos para a troca de ambiente", {
+        status: 400,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     console.error("Business unit handoff decryption failed", {
       category: error instanceof Error ? error.name : "unknown",
     });
