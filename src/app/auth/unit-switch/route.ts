@@ -41,14 +41,38 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  let payload: Awaited<ReturnType<typeof decryptPayload>>;
   try {
-    const payload = await decryptPayload(encryptedPayload);
-    if (payload.destination !== destination) throw new Error("Destino inválido");
+    payload = await decryptPayload(encryptedPayload);
+  } catch (error) {
+    console.error("Business unit handoff decryption failed", {
+      category: error instanceof Error ? error.name : "unknown",
+    });
+    return new NextResponse("Não foi possível validar a troca de ambiente (cifra)", {
+      status: 400,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  if (payload.destination !== destination) {
+    return new NextResponse("Destino da troca de ambiente inválido", {
+      status: 400,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  try {
     const { error: sessionError } = await supabase.auth.setSession({
       access_token: payload.accessToken,
       refresh_token: payload.refreshToken,
     });
-    if (sessionError) throw sessionError;
+    if (sessionError) {
+      console.error("Business unit handoff session failed", { category: sessionError.name, status: sessionError.status });
+      return new NextResponse("Não foi possível ativar a sessão no novo domínio", {
+        status: 400,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
 
     const cookieStore = await cookies();
     cookieStore.set("sincro_business_unit", payload.businessUnitId, {
@@ -59,7 +83,13 @@ export async function GET(request: NextRequest) {
       maxAge: 60 * 60 * 24 * 365,
     });
     return NextResponse.redirect(new URL("/dashboard", request.url), 303);
-  } catch {
-    return new NextResponse("Handoff inválido", { status: 400, headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("Business unit handoff cookie failed", {
+      category: error instanceof Error ? error.name : "unknown",
+    });
+    return new NextResponse("Não foi possível concluir a troca de ambiente", {
+      status: 500,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 }
