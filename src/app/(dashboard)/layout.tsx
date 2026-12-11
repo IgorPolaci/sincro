@@ -9,7 +9,7 @@ import { normalizeBrandName } from "@/lib/brand";
 import { getBusinessUnitContext } from "@/lib/business-units";
 import { getUnitBrand } from "@/lib/unit-brand";
 import { getAdministrativeAppUrl } from "@/lib/domains";
-import { getMyPermissions, hasOrgPermission, isOrgAdmin } from "@/lib/access";
+import { getMyPermissions, isOrgAdmin } from "@/lib/access";
 import { hasPermissionRequirement } from "@/lib/route-access";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAlertSummary } from "@/features/service-orders/dashboard-queries";
@@ -46,12 +46,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const selectionHref = getAdministrativeAppUrl("TECHNICAL_ASSISTANCE", "/selecionar-negocio");
   if (currentUnit.type === "STORE_DELIVERY") {
     const supabase = await createClient();
-    const [orderCount, { data: portrait }, { data: membership }, canManageOrgUsers] = await Promise.all([
+    const [orderCount, { data: portrait }, { data: membership }] = await Promise.all([
       permissions.includes("delivery.view") ? getActiveDeliveryOrderCount(currentUnit.id) : null,
       supabase.from("profiles").select("avatar_url").eq("id", profile.id).maybeSingle(),
       orgAdmin ? { data: null } : supabase.from("profile_business_units")
         .select("roles(name)").eq("profile_id", profile.id).eq("business_unit_id", currentUnit.id).maybeSingle(),
-      orgAdmin && hasOrgPermission("user.manage"),
     ]);
     const role = (membership?.roles as { name?: string } | null)?.name;
     const roleLabel = role ? OPERATIONAL_ROLE_LABELS[role as AnyOperationalRoleCode] ?? role : "Loja e Delivery";
@@ -66,7 +65,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
           permissions={permissions}
           orderCount={orderCount}
           selectionHref={unitContext.canSwitchUnit || orgAdmin ? selectionHref : null}
-          canManageOrgUsers={canManageOrgUsers}
         />
         <main className="dashboard-main delivery-main min-w-0 space-y-6 print:p-0">{children}</main>
       </div>

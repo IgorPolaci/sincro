@@ -12,7 +12,7 @@ import { BrandLogo } from "@/components/brand/brand-logo";
 import { logout } from "@/features/auth/actions";
 import type { BrandIdentity } from "@/lib/brand";
 import type { Permission } from "@/lib/permission-catalog";
-import { ADMIN_USERS_HREF, canAccessRoute } from "@/lib/route-access";
+import { canAccessRoute } from "@/lib/route-access";
 
 const groups = [
   { label: "Pedidos", icon: ShoppingBag, items: [
@@ -30,7 +30,6 @@ const groups = [
   { label: "Entrega e cupons", icon: Truck, href: "/delivery/configuracoes" },
   { label: "Gestão", icon: Settings, items: [
     ["/auditoria", "Auditoria"],
-    ["/configuracoes/importacao", "Importação"], ["/configuracoes/lixeira", "Lixeira"], ["/configuracoes/backups", "Backups"],
   ] },
 ] as const;
 
@@ -49,11 +48,10 @@ type DeliverySidebarProps = {
   permissions: readonly Permission[];
   orderCount: number | null;
   selectionHref: string | null;
-  canManageOrgUsers: boolean;
 };
 
 export function DeliverySidebar({
-  brand, name, avatarUrl, role, permissions, orderCount, selectionHref, canManageOrgUsers,
+  brand, name, avatarUrl, role, permissions, orderCount, selectionHref,
 }: DeliverySidebarProps) {
   const path = usePathname();
   const search = useSearchParams();
@@ -106,8 +104,7 @@ export function DeliverySidebar({
               </Link>
             );
           }
-          const items: [string, string][] = group.items.filter(([href]) => canAccess(href)).map(([href, label]) => [href, label]);
-          if (group.label === "Gestão" && canManageOrgUsers) items.push([ADMIN_USERS_HREF, "Usuários e permissões"]);
+          const items = group.items.filter(([href]) => canAccess(href));
           if (!items.length) return null;
 
           const activeItems = items.filter(([href]) => hrefInBranch(href));
