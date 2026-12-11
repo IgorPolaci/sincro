@@ -10,6 +10,7 @@ const {
   mockGetBusinessUnitContext,
   mockIsOrgAdmin,
   mockHasOrgPermission,
+  mockGetMyPermissionSet,
   mockGetSessionProfile,
   mockFrom,
   mockRpc,
@@ -25,6 +26,7 @@ const {
   mockGetBusinessUnitContext: vi.fn(),
   mockIsOrgAdmin: vi.fn(),
   mockHasOrgPermission: vi.fn(),
+  mockGetMyPermissionSet: vi.fn(),
   mockGetSessionProfile: vi.fn(),
   mockFrom: vi.fn(),
   mockRpc: vi.fn(),
@@ -56,6 +58,7 @@ vi.mock("@/lib/access", async (importOriginal) => {
     ...actual,
     isOrgAdmin: mockIsOrgAdmin,
     hasOrgPermission: mockHasOrgPermission,
+    getMyPermissionSet: mockGetMyPermissionSet,
   };
 });
 
@@ -147,6 +150,7 @@ function buildUser(overrides?: Partial<OrganizationUser>): OrganizationUser {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockGetMyPermissionSet.mockResolvedValue(new Set());
   mockRequireProfile.mockResolvedValue({
     id: adminProfileId,
     name: "Igor Admin",

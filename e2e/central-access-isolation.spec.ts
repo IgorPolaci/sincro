@@ -62,7 +62,7 @@ test.describe("Gestão central de acessos e isolamento entre lojas", () => {
     await expect(page).toHaveURL(/\/selecionar-negocio\?acesso=negado/);
 
     // Entra na Loja e Delivery e tenta acessar PDV e Serviços
-    const storeBtn = page.getByRole("button", { name: /Loja/i }).first();
+    const storeBtn = page.getByRole("button", { name: "Acessar este negócio", exact: true }).first();
     if (await storeBtn.isVisible()) {
       await storeBtn.click();
       await page.waitForURL(/\/(dashboard|pedidos)/);
