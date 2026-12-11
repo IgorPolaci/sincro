@@ -8,7 +8,11 @@ test.describe("Loja/Delivery — Variações, edição/exclusão e exclusão con
   test("vitrine pública valida fluxos sem quebrar em desktop e celular", async ({ page }) => {
     test.skip(!publicSlug, "Defina E2E_STORE_SLUG para validar a vitrine pública no navegador.");
     await page.goto(`/loja/${publicSlug}`);
-    await expect(page.getByText(/Loja online/i)).toBeVisible();
+    if (await page.evaluate(() => matchMedia("(min-width: 1024px)").matches)) {
+      await expect(page.getByText(/Loja online/i)).toBeVisible();
+    } else {
+      await page.getByRole("button", { name: "Abrir carrinho" }).click();
+    }
     await expect(page.getByRole("heading", { name: /Seu carrinho/i })).toBeVisible();
   });
 

@@ -5,6 +5,9 @@ const storageHost = process.env.NEXT_PUBLIC_SUPABASE_URL
   : undefined;
 
 const nextConfig: NextConfig = {
+  ...(process.env.STOREFRONT_FIXTURE_DEV === "1"
+    ? { distDir: ".next/storefront-fixture", devIndicators: false, typescript: { tsconfigPath: ".next/storefront-fixture-tsconfig.json" } }
+    : {}),
   outputFileTracingRoot: process.cwd(),
   turbopack: { root: process.cwd() },
   poweredByHeader: false,

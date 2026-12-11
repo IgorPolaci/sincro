@@ -1,6 +1,27 @@
 import { z } from "zod";
 
 const paymentMethod = z.enum(["CASH", "PIX", "CREDIT_CARD", "DEBIT_CARD"]);
+const deliveryFields = {
+  fulfillment: z.enum(["DELIVERY", "PICKUP", "LOCAL"]),
+  deliveryZoneId: z.uuid().nullable(),
+  address: z
+    .object({
+      street: z.string().trim().max(150),
+      number: z.string().trim().max(30),
+      complement: z.string().trim().max(100),
+      neighborhood: z.string().trim().max(100),
+    })
+    .nullable(),
+};
+
+const validateDelivery = (value: z.infer<z.ZodObject<typeof deliveryFields>>, context: z.RefinementCtx) => {
+  if (value.fulfillment === "DELIVERY" && (!value.deliveryZoneId || !value.address?.street || !value.address.number)) {
+    context.addIssue({ code: "custom", message: "Informe a área e o endereço de entrega." });
+  }
+};
+
+export const publicOrderDeliverySchema = z.object(deliveryFields).superRefine(validateDelivery);
+
 export const publicOrderSchema = z
   .object({
     slug: z
@@ -11,16 +32,7 @@ export const publicOrderSchema = z
       .regex(/^[a-z0-9-]+$/),
     customerName: z.string().trim().min(2).max(150),
     customerPhone: z.string().trim().min(8).max(30),
-    fulfillment: z.enum(["DELIVERY", "PICKUP", "LOCAL"]),
-    deliveryZoneId: z.uuid().nullable(),
-    address: z
-      .object({
-        street: z.string().trim().max(150),
-        number: z.string().trim().max(30),
-        complement: z.string().trim().max(100),
-        neighborhood: z.string().trim().max(100),
-      })
-      .nullable(),
+    ...deliveryFields,
     paymentMethod,
     cashChangeFor: z.number().nonnegative().nullable(),
     couponCode: z.string().trim().max(50).optional(),
@@ -43,16 +55,21 @@ export const publicOrderSchema = z
       .min(1)
       .max(100),
   })
-  .superRefine((value, context) => {
-    if (value.fulfillment === "DELIVERY" && (!value.deliveryZoneId || !value.address?.street || !value.address.number))
-      context.addIssue({ code: "custom", message: "Informe a área e o endereço de entrega." });
-  });
+  .superRefine(validateDelivery);
 
 export const quoteOrderSchema = z.object({
   slug: z.string().trim().min(3).max(100),
   fulfillment: z.enum(["DELIVERY", "PICKUP", "LOCAL"]),
-  deliveryZoneId: z.union([z.uuid(), z.literal(""), z.null()]).optional().transform((v) => v || null),
-  couponCode: z.string().trim().max(50).optional().transform((v) => v || null),
+  deliveryZoneId: z
+    .union([z.uuid(), z.literal(""), z.null()])
+    .optional()
+    .transform((v) => v || null),
+  couponCode: z
+    .string()
+    .trim()
+    .max(50)
+    .optional()
+    .transform((v) => v || null),
   items: z
     .array(
       z.object({

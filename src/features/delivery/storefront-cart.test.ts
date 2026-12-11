@@ -83,4 +83,14 @@ describe("storefront cart separation for variations and complements", () => {
     expect(cart).toHaveLength(1);
     expect(cart[0].quantity).toBe(2);
   });
+
+  it("shares stock across complements and the order limit across variations", () => {
+    const product = { ...sucoProduct, max_per_order: 5 };
+    let cart = addItemToStorefrontCart([], product, ["opt-copo"], laranja, 3);
+    cart = addItemToStorefrontCart(cart, product, ["opt-garrafa"], laranja, 2);
+    cart = addItemToStorefrontCart(cart, product, [], uva, 2);
+
+    expect(cart.map(({ quantity }) => quantity)).toEqual([3, 1, 1]);
+    expect(addItemToStorefrontCart(cart, product, [], uva)).toBe(cart);
+  });
 });

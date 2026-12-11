@@ -50,12 +50,33 @@ export type StorefrontCartItem = StorefrontProduct & {
   unitPrice: number;
 };
 
-export function buildStorefrontCartId(
-  productId: string,
-  variationId: string | null,
-  optionIds: string[],
-): string {
+export function buildStorefrontCartId(productId: string, variationId: string | null, optionIds: string[]): string {
   return `${productId}::${variationId ?? "simple"}::${[...optionIds].sort().join(",")}`;
+}
+
+export function getStorefrontCartCapacity(
+  cart: StorefrontCartItem[],
+  product: StorefrontProduct,
+  variationId: string | null,
+  available: number | string,
+) {
+  let productQuantity = 0;
+  let skuQuantity = 0;
+  for (const item of cart) {
+    if (item.id !== product.id) continue;
+    productQuantity += item.quantity;
+    if (item.variationId === variationId) skuQuantity += item.quantity;
+  }
+
+  const orderLimit = product.max_per_order == null ? Infinity : Number(product.max_per_order);
+  return Math.max(0, Math.floor(Math.min(999, orderLimit - productQuantity, Number(available) - skuQuantity)));
+}
+
+export function getStorefrontLineCapacity(cart: StorefrontCartItem[], item: StorefrontCartItem) {
+  const available = item.variationId
+    ? (item.variations?.find((variation) => variation.id === item.variationId)?.available ?? item.maxQty)
+    : item.available;
+  return Math.min(999 - item.quantity, getStorefrontCartCapacity(cart, item, item.variationId, available));
 }
 
 export function addItemToStorefrontCart(
@@ -63,26 +84,31 @@ export function addItemToStorefrontCart(
   product: StorefrontProduct,
   optionIds: string[],
   variation: CatalogVariation | null,
+  quantity = 1,
 ): StorefrontCartItem[] {
+  if (product.has_variations && (!variation || !variation.active)) return current;
+  const variationId = variation?.id ?? null;
+  const available = variation?.available ?? product.available;
+  const cartId = buildStorefrontCartId(product.id, variationId, optionIds);
+  const existing = current.find((item) => item.cartId === cartId);
+  const quantityToAdd = Math.min(
+    Math.floor(quantity),
+    getStorefrontCartCapacity(current, product, variationId, available),
+    999 - (existing?.quantity ?? 0),
+  );
+  if (!Number.isFinite(quantityToAdd) || quantityToAdd < 1) return current;
+
   const selected = product.option_groups.flatMap((group) =>
-    group.options
-      .filter((option) => optionIds.includes(option.id))
-      .map((option) => ({ ...option, group: group.name })),
+    group.options.filter((option) => optionIds.includes(option.id)).map((option) => ({ ...option, group: group.name })),
   );
   const basePrice = variation ? Number(variation.price) : Number(product.price);
   const unitPrice = basePrice + selected.reduce((sum, option) => sum + Number(option.price_delta), 0);
-  const cartId = buildStorefrontCartId(product.id, variation?.id ?? null, optionIds);
   const optionSummary = selected.map((option) => `${option.group}: ${option.name}`).join(" · ");
-  const availCap = variation ? Number(variation.available) : Number(product.available);
-  const orderCap = product.max_per_order ? Number(product.max_per_order) : Number.POSITIVE_INFINITY;
-  const maxQty = Math.max(1, Math.min(availCap, orderCap));
+  const maxQty = getStorefrontCartCapacity([], product, variationId, available);
 
-  const existing = current.find((item) => item.cartId === cartId);
   if (existing) {
     return current.map((item) =>
-      item.cartId === cartId
-        ? { ...item, maxQty, unitPrice, quantity: Math.min(item.quantity + 1, maxQty) }
-        : item,
+      item.cartId === cartId ? { ...item, maxQty, unitPrice, quantity: item.quantity + quantityToAdd } : item,
     );
   }
 
@@ -91,12 +117,12 @@ export function addItemToStorefrontCart(
     {
       ...product,
       cartId,
-      variationId: variation?.id ?? null,
+      variationId,
       variationAttribute: variation ? (product.variation_attribute_name ?? null) : null,
       variationValue: variation?.attribute_value ?? null,
       sku: variation?.sku,
       maxQty,
-      quantity: 1,
+      quantity: quantityToAdd,
       optionIds: [...optionIds],
       optionSummary,
       unitPrice,
