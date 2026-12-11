@@ -96,15 +96,18 @@ export default async function OrdersPage({ searchParams }: PageProps) {
     supabase.from("organizations").select("catalog_slug").maybeSingle(),
   ]);
   const slug = organization?.catalog_slug;
+  const showFunnel = current?.type === "STORE_DELIVERY" && filters.visualizacao === "funil";
 
-  return (
+  const contents = (
     <>
       <PageHeader
         title="Gestão de pedidos"
         description={`${filters.visualizacao === "funil" ? "Funil operacional" : "Consulta e histórico de vendas"} · ${current?.name ?? "unidade não selecionada"}.`}
         action={
           <div className="flex gap-2">
-            {current?.type === "STORE_DELIVERY" && <NewOrderNotifier businessUnitId={unitId} />}
+            {current?.type === "STORE_DELIVERY" && (
+              <NewOrderNotifier businessUnitId={unitId} autoRefresh={showFunnel} />
+            )}
             {canManageSettings && (
               <Link
                 href="/delivery/configuracoes"
@@ -134,7 +137,7 @@ export default async function OrdersPage({ searchParams }: PageProps) {
         </Card>
       ) : (
         <>
-          <nav aria-label="Visualização dos pedidos" className="mb-5 flex gap-2 border-b">
+          <nav aria-label="Visualização dos pedidos" className={`flex gap-2 border-b ${showFunnel ? "" : "mb-5"}`}>
             <ViewLink href="/pedidos" active={filters.visualizacao === "funil"} icon={<Columns3 className="h-4 w-4" />}>
               Funil operacional
             </ViewLink>
@@ -155,6 +158,12 @@ export default async function OrdersPage({ searchParams }: PageProps) {
       )}
     </>
   );
+
+  return showFunnel ? (
+    <div className="orders-funnel grid min-h-0 flex-1 grid-rows-[auto_auto_minmax(0,1fr)] gap-4">{contents}</div>
+  ) : (
+    contents
+  );
 }
 
 async function KanbanView({ unitId, canManageOrders }: { unitId: string; canManageOrders: boolean }) {
@@ -171,19 +180,27 @@ async function KanbanView({ unitId, canManageOrders }: { unitId: string; canMana
   const rows = (orders ?? []) as KanbanOrder[];
   return (
     <div
-      className="grid gap-4 overflow-x-auto pb-4"
+      role="region"
+      aria-label="Etapas do funil operacional"
+      tabIndex={0}
+      className="grid min-h-0 grid-rows-[minmax(0,1fr)] gap-4 overflow-x-auto overflow-y-hidden pb-4 outline-offset-[-2px]"
       style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(280px, 1fr))` }}
     >
-      {columns.map((status) => (
-        <section key={status} className="min-h-72 rounded-xl bg-slate-100 p-3">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">{labels[status]}</h2>
-            <Badge>{rows.filter((order) => order.status === status).length}</Badge>
-          </div>
-          <div className="space-y-3">
-            {rows
-              .filter((order) => order.status === status)
-              .map((order) => (
+      {columns.map((status) => {
+        const orders = rows.filter((order) => order.status === status);
+        return (
+          <section key={status} className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] rounded-xl bg-slate-100 p-3">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-semibold">{labels[status]}</h2>
+              <Badge>{orders.length}</Badge>
+            </div>
+            <div
+              role="region"
+              aria-label={`Pedidos: ${labels[status]}`}
+              tabIndex={orders.length > 0 ? 0 : undefined}
+              className="min-h-0 space-y-3 overflow-y-auto overscroll-y-contain px-1 py-1 outline-offset-[-2px]"
+            >
+              {orders.map((order) => (
                 <Card key={order.id} className="p-4">
                   <div className="flex justify-between gap-3">
                     <div>
@@ -228,9 +245,10 @@ async function KanbanView({ unitId, canManageOrders }: { unitId: string; canMana
                   {canManageOrders && <OrderStatusForm orderId={order.id} status={order.status} />}
                 </Card>
               ))}
-          </div>
-        </section>
-      ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

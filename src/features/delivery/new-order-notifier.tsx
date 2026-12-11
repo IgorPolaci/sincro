@@ -1,37 +1,99 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, BellOff } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 const preferenceKey = "sincro:new-order-sound";
+const pollIntervalMs = 10_000;
+const refreshDelayMs = 150;
 
-export function NewOrderNotifier({ businessUnitId }: { businessUnitId: string }) {
+export function NewOrderNotifier({ businessUnitId, autoRefresh }: { businessUnitId: string; autoRefresh: boolean }) {
   const router = useRouter();
   const [enabled, setEnabled] = useState(false);
   const audioContext = useRef<AudioContext | null>(null);
+  const notifyNewOrder = useEffectEvent(() => {
+    if (enabled) playNotification(audioContext);
+  });
+
   useEffect(() => {
     const timeout = window.setTimeout(() => setEnabled(localStorage.getItem(preferenceKey) === "on"), 0);
     return () => window.clearTimeout(timeout);
   }, []);
+
   useEffect(() => {
-    const supabase = createClient();
-    const channel = supabase
-      .channel(`new-orders:${businessUnitId}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "online_orders", filter: `business_unit_id=eq.${businessUnitId}` },
-        () => {
-          router.refresh();
-          if (enabled) playNotification(audioContext);
-        },
-      )
-      .subscribe();
+    let active = true;
+    let pollTimer: number | undefined;
+    let refreshTimer: number | undefined;
+    let removeChannel: (() => void) | undefined;
+
+    function canRefresh() {
+      return active && navigator.onLine && (!autoRefresh || document.visibilityState === "visible");
+    }
+
+    function schedulePoll() {
+      window.clearTimeout(pollTimer);
+      if (autoRefresh && canRefresh()) pollTimer = window.setTimeout(scheduleRefresh, pollIntervalMs);
+    }
+
+    function scheduleRefresh() {
+      if (!canRefresh() || refreshTimer !== undefined) return;
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined;
+        if (!canRefresh()) return;
+        router.refresh();
+        schedulePoll();
+      }, refreshDelayMs);
+    }
+
+    function resumeRefresh() {
+      if (canRefresh()) scheduleRefresh();
+      else window.clearTimeout(pollTimer);
+    }
+
+    if (autoRefresh) {
+      schedulePoll();
+      document.addEventListener("visibilitychange", resumeRefresh);
+      window.addEventListener("focus", resumeRefresh);
+      window.addEventListener("online", resumeRefresh);
+      window.addEventListener("offline", resumeRefresh);
+    }
+
+    try {
+      const supabase = createClient();
+      const filters = { schema: "public", table: "online_orders", filter: `business_unit_id=eq.${businessUnitId}` };
+      const channel = supabase.channel(`new-orders:${businessUnitId}`);
+      removeChannel = () => {
+        void supabase.removeChannel(channel);
+      };
+
+      channel.on("postgres_changes", { ...filters, event: "INSERT" }, () => {
+        if (!active) return;
+        scheduleRefresh();
+        notifyNewOrder();
+      });
+      if (autoRefresh) channel.on("postgres_changes", { ...filters, event: "UPDATE" }, scheduleRefresh);
+      channel.subscribe((status) => {
+        if (autoRefresh && status === "SUBSCRIBED") scheduleRefresh();
+      });
+    } catch {
+      // The funnel can still refresh when the browser cannot open a WebSocket.
+    }
+
     return () => {
-      void supabase.removeChannel(channel);
+      active = false;
+      window.clearTimeout(pollTimer);
+      window.clearTimeout(refreshTimer);
+      if (autoRefresh) {
+        document.removeEventListener("visibilitychange", resumeRefresh);
+        window.removeEventListener("focus", resumeRefresh);
+        window.removeEventListener("online", resumeRefresh);
+        window.removeEventListener("offline", resumeRefresh);
+      }
+      removeChannel?.();
     };
-  }, [businessUnitId, enabled, router]);
+  }, [autoRefresh, businessUnitId, router]);
   function toggle() {
     const next = !enabled;
     if (next) {

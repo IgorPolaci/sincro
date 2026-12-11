@@ -53,6 +53,19 @@ body:has(.delivery-shell) {
   padding-top: clamp(4px, 1vw, 22px);
 }
 
+.dashboard-shell.delivery-shell:has(> .delivery-main > .orders-funnel) {
+  height: 100dvh;
+  min-height: 28rem;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.delivery-main:has(> .orders-funnel) {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  align-self: stretch;
+}
+
 .delivery-sidebar {
   position: sticky;
   top: var(--delivery-margin);
@@ -471,6 +484,12 @@ body:has(.delivery-shell) [data-sonner-toaster] {
 
 @media (max-width: 1023px) {
   .dashboard-shell.delivery-shell { display: block; padding: 14px clamp(12px, 3.5vw, 26px) 28px; }
+  .dashboard-shell.delivery-shell:has(> .delivery-main > .orders-funnel) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    row-gap: 0;
+  }
   .delivery-main { padding-top: 16px; }
   .delivery-mobile-header {
     display: flex;
