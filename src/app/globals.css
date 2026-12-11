@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./delivery-theme.css";
 :root {
   --background: #f5f7f6;
   --foreground: #17201d;

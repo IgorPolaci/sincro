@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, ExternalLink, Search } from "lucide-react";
 import { getPublicOrderUrl } from "@/lib/domains";
+import { OrderPrintLink } from "./order-print-link";
 import { formatCurrency } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -163,17 +164,20 @@ export function OrderHistory({
                   <StatusBadge status={order.status} />
                   <p className="text-muted mt-2 text-xs">{statusDate(order)}</p>
                 </div>
-                <div className="flex items-center justify-between gap-3 xl:justify-end">
+                <div className="flex flex-wrap items-center justify-between gap-2 xl:justify-end">
                   <strong>{formatCurrency(order.total)}</strong>
-                  <a
-                    href={getPublicOrderUrl(order.public_code)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`Acompanhar pedido ${order.number}`}
-                    className="rounded-lg border bg-white p-2 text-slate-600 hover:bg-slate-100"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                  </a>
+                  <div className="flex items-center gap-2">
+                    <OrderPrintLink orderId={order.id} number={order.number} compact />
+                    <a
+                      href={getPublicOrderUrl(order.public_code)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Acompanhar pedido ${order.number}`}
+                      className="rounded-lg border bg-white p-2 text-slate-600 hover:bg-slate-100"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                    </a>
+                  </div>
                 </div>
               </article>
             ))}

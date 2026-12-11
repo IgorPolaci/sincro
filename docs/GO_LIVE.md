@@ -19,6 +19,7 @@
 - [ ] Usuários, perfis e permissões foram revisados por organização.
 - [ ] Foram conferidos os saldos por unidade e não existe caixa aberto indevidamente.
 - [ ] Foram treinados os fluxos de O.S., venda, pedido e fechamento de caixa.
+- [ ] Após aplicar as migrations, um pedido de teste da vitrine foi impresso pelo botão **Imprimir recibo** no funil ou no histórico. No navegador, selecione a impressora e a largura da bobina (58 ou 80 mm), use escala de 100% e desative cabeçalhos e rodapés.
 
 ## Fora deste deploy
 

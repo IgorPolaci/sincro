@@ -5577,6 +5577,10 @@ export type Database = {
         }
         Returns: string
       }
+      register_online_order_print: {
+        Args: { p_order_id: string; p_business_unit_id: string; p_paper_width: number }
+        Returns: boolean
+      }
       register_receipt_print: { Args: { p_id: string }; Returns: number }
       register_service_order_photo: {
         Args: {

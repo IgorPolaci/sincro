@@ -120,7 +120,7 @@ export function SaleForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-6 xl:grid-cols-[1fr_380px]">
+    <form onSubmit={submit} className="sale-form grid gap-6 xl:grid-cols-[1fr_380px]">
       <div className="space-y-6">
         <section className="rounded-xl border bg-white p-5">
           <h2 className="font-semibold">Produtos</h2>
@@ -299,6 +299,7 @@ export function SaleForm({
                 <div className="flex gap-2">
                   <Input
                     aria-label="Valor do pagamento"
+                    className="sale-payment-amount"
                     type="number"
                     min="0.01"
                     step="0.01"
@@ -309,7 +310,7 @@ export function SaleForm({
                   <Button
                     type="button"
                     variant="secondary"
-                    className="px-2 text-xs"
+                    className="sale-payment-remaining px-2 text-xs"
                     onClick={() => fillRemaining(index)}
                   >
                     Restante

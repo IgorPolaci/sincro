@@ -127,7 +127,7 @@ export async function assertPanelActionAllowed(): Promise<{ ok: true } | { ok: f
   const config = getDomainConfig();
   const host = resolveRequestHost(requestHeaders, undefined, config);
   const classification = classifyHost(host, config);
-  if (classification.kind === "APP" || classification.kind === "LEGACY_LOCAL") {
+  if (classification.kind === "APP" || classification.kind === "DELIVERY_APP" || classification.kind === "LEGACY_LOCAL") {
     return { ok: true };
   }
   return { ok: false, error: "Operação disponível somente no painel administrativo." };

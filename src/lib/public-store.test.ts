@@ -1,7 +1,21 @@
-import { describe, expect, it, vi } from "vitest";
-import { validatePublicStoreAccessForContext } from "./public-store";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { headers } from "next/headers";
+import { assertPanelActionAllowed, validatePublicStoreAccessForContext } from "./public-store";
+
+vi.mock("next/headers", () => ({ headers: vi.fn() }));
+afterEach(() => vi.unstubAllEnvs());
 
 describe("public store domain binding guard", () => {
+  it("accepts order management on the Delivery panel and blocks the public storefront", async () => {
+    vi.stubEnv("DELIVERY_APP_URL", "https://app.connectpood.com.br");
+    vi.stubEnv("STORE_PUBLIC_URL", "https://connectpood.com.br");
+    vi.mocked(headers).mockResolvedValue(new Headers({ host: "app.connectpood.com.br" }));
+    await expect(assertPanelActionAllowed()).resolves.toEqual({ ok: true });
+
+    vi.mocked(headers).mockResolvedValue(new Headers({ host: "connectpood.com.br" }));
+    await expect(assertPanelActionAllowed()).resolves.toMatchObject({ ok: false });
+  });
+
   it("allows matching slug and verified org/unit binding on STORE host", async () => {
     const verifyBinding = vi.fn().mockResolvedValue(true);
     const result = await validatePublicStoreAccessForContext({

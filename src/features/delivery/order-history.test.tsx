@@ -51,6 +51,10 @@ describe("OrderHistory", () => {
       "href",
       `/pedido/${order.public_code}`,
     );
+    expect(screen.getByRole("link", { name: "Imprimir recibo do pedido 1042" })).toHaveAttribute(
+      "href",
+      `/pedidos/${order.id}/imprimir`,
+    );
   });
 
   it("keeps the active filters in pagination links", () => {

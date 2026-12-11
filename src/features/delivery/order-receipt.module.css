@@ -1,0 +1,95 @@
+.preview {
+  min-height: 100svh;
+  padding: 18px 12px 32px;
+  color: #111827;
+  background: #e9edf2;
+}
+
+.toolbar {
+  display: flex;
+  max-width: 680px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 auto 22px;
+  padding: 10px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: white;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.toolbar nav {
+  display: flex;
+  gap: 4px;
+}
+
+.toolbar a,
+.printButton {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 6px;
+}
+
+.toolbar a:hover { background: #eff6ff; }
+.toolbar a[aria-current] { background: #dceaff; }
+.printButton { background: #075bc0; color: white; cursor: pointer; }
+.printButton:disabled { opacity: .72; cursor: wait; }
+.toolbar :is(a, button):focus-visible { outline: 2px solid #075bc0; outline-offset: 2px; }
+.error { margin-top: 5px; color: #9f1239; }
+
+.receipt {
+  --paper: 80mm;
+  width: var(--paper);
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 4mm;
+  background: white;
+  color: #000;
+  box-shadow: 0 8px 22px #0f172a25;
+  font-family: ui-monospace, "Courier New", monospace;
+  font-size: 9pt;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.receipt[data-paper="58"] { --paper: 58mm; }
+.receiptHeader, .footer { text-align: center; }
+.receiptHeader h1 { margin: 1.5mm 0 0; font-size: 15pt; font-weight: 700; }
+.logo { display: grid; width: 24mm !important; height: 24mm !important; margin: 0 auto 2mm; }
+img.logo { border-radius: 50%; object-fit: contain; filter: grayscale(1); }
+span.logo { border: 1px solid black; background: white; color: black; }
+.internalCode { margin-top: 1mm; font-size: 7.5pt; }
+.section, .footer { margin-top: 2mm; padding-top: 2mm; border-top: 1px dashed currentColor; }
+.section h2 { margin-bottom: 1mm; font-size: inherit; font-weight: 700; text-transform: uppercase; }
+.items > li + li { padding-top: 1.5mm; }
+.amountRow { display: flex; justify-content: space-between; gap: 2mm; }
+.amountRow > :last-child { text-align: right; }
+.total { margin-top: 1.5mm; font-size: 12pt; font-weight: 700; }
+.footer { font-size: 8pt; text-transform: uppercase; }
+
+@media print {
+  /* Match the roll selected in the printer driver instead of inheriting A4. */
+  @page online-order-roll {
+    size: auto;
+    margin: 0;
+  }
+
+  body:has(.preview) { page: online-order-roll; }
+  body:has(> .preview) > :not(.preview) { display: none !important; }
+
+  .preview {
+    min-height: 0;
+    padding: 0;
+    background: white;
+  }
+
+  .toolbar { display: none; }
+  .receipt { margin: 0; box-shadow: none; }
+  .items > li, .total { break-inside: avoid; }
+}

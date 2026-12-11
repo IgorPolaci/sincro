@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { OrderStatusForm } from "@/features/delivery/order-status-form";
+import { OrderPrintLink } from "@/features/delivery/order-print-link";
 import { OrderHistory, type OrderHistoryFilters, type OrderHistoryRow } from "@/features/delivery/order-history";
 import { NewOrderNotifier } from "@/features/delivery/new-order-notifier";
 import { createClient } from "@/lib/supabase/server";
@@ -221,6 +222,9 @@ async function KanbanView({ unitId, canManageOrders }: { unitId: string; canMana
                     ))}
                   </ul>
                   {order.notes && <p className="mt-2 rounded bg-amber-50 p-2 text-xs">{order.notes}</p>}
+                  <div className="mt-3">
+                    <OrderPrintLink orderId={order.id} number={order.number} />
+                  </div>
                   {canManageOrders && <OrderStatusForm orderId={order.id} status={order.status} />}
                 </Card>
               ))}
