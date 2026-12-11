@@ -40,6 +40,10 @@ async function importKey(): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", keyBytes as unknown as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
+async function keyFingerprint(): Promise<string> {
+  return (await sha256Hex(getEncryptionKey())).slice(0, 16);
+}
+
 export async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -70,11 +74,15 @@ async function encryptPayload(payload: z.infer<typeof payloadSchema>): Promise<s
     await importKey(),
     encoder.encode(JSON.stringify(payload)) as unknown as BufferSource,
   );
-  return `${base64UrlEncode(iv)}.${base64UrlEncode(new Uint8Array(encrypted))}`;
+  return `v1.${await keyFingerprint()}.${base64UrlEncode(iv)}.${base64UrlEncode(new Uint8Array(encrypted))}`;
 }
 
 export async function decryptPayload(value: string): Promise<z.infer<typeof payloadSchema>> {
-  const [ivValue, encryptedValue] = value.split(".");
+  const parts = value.split(".");
+  if (parts[0] === "v1" && parts[1] !== await keyFingerprint()) {
+    throw new Error("HANDOFF_KEY_MISMATCH");
+  }
+  const [ivValue, encryptedValue] = parts[0] === "v1" ? [parts[2], parts[3]] : parts;
   if (!ivValue || !encryptedValue) throw new Error("Handoff inválido");
   const decrypted = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: base64UrlDecode(ivValue) as unknown as BufferSource },

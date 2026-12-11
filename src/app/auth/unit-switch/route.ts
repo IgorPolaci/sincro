@@ -45,6 +45,12 @@ export async function GET(request: NextRequest) {
   try {
     payload = await decryptPayload(encryptedPayload);
   } catch (error) {
+    if (error instanceof Error && error.message === "HANDOFF_KEY_MISMATCH") {
+      return new NextResponse("Chaves de criptografia diferentes entre origem e destino", {
+        status: 400,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     console.error("Business unit handoff decryption failed", {
       category: error instanceof Error ? error.name : "unknown",
     });
